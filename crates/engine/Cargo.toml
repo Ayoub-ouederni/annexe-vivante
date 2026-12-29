@@ -9,5 +9,9 @@ repository.workspace = true
 [lib]
 doctest = false
 
+[features]
+# Raises the size limits, to try the engine on workbooks no contract could read. Only for crates/lab.
+lab = []
+
 [dev-dependencies]
 sha2 = { version = "0.10", default-features = false }

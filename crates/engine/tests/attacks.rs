@@ -111,10 +111,38 @@ fn what_the_eye_cannot_see() {
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" hidden="1">"#)), "hidden_row Terms!A2");
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" hidden="true">"#)), "hidden_row Terms!A2");
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" ht="0.0">"#)), "hidden_row Terms!A2");
+    assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" hidden="&#49;">"#)), "hidden_row Terms!A2");
+    assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" ht="0.3">"#)), "hidden_row Terms!A2");
+    assert_eq!(with_sheet(|xml| format!(r#"<sheetFormatPr zeroHeight="1"/>{xml}"#)), "hidden_row Terms!A1");
+    assert_eq!(with_sheet(|xml| format!(r#"<sheetFormatPr defaultColWidth="0"/>{xml}"#)), "hidden_column Terms!A1");
+    assert_eq!(with_sheet(|xml| format!(r#"<cols><col min="2" max="2" width="0.2"/></cols>{xml}"#)), "hidden_column Terms!B1");
     assert_eq!(with_sheet(|xml| format!(r#"<cols><col min="2" max="2" hidden="1"/></cols>{xml}"#)), "hidden_column Terms!B1");
     assert_eq!(with_sheet(|xml| format!(r#"<cols><col min="4" max="9" hidden="1"/></cols>{xml}"#)), "accepted");
     assert_eq!(with_sheet(|xml| format!(r#"{xml}<mergeCells><mergeCell ref="A2:B2"/></mergeCells>"#)), "hidden_by_merge Terms!B2");
     assert_eq!(with_sheet(|xml| format!(r#"{xml}<mergeCells><mergeCell ref="B2:F2"/></mergeCells>"#)), "accepted");
+}
+
+/// Excel skips what is declared "ignorable": those cells would exist for the contract only.
+#[test]
+fn cells_that_excel_is_told_to_ignore() {
+    let ghost = |row: &str| with_sheet(|xml| xml.replace("</sheetData>", &format!("{row}</sheetData>")));
+    assert_eq!(ghost(r#"<row r="9"><c r="A9"><v>1</v></c></row>"#), "accepted");
+    for row in [
+        r#"<q:row r="9"><c r="A9"><v>1</v></c></q:row>"#,
+        r#"<row r="9"><q:c r="A9"><v>1</v></q:c></row>"#,
+        r#"<row r="9"><c r="A9" xmlns="urn:other"><v>1</v></c></row>"#,
+        r#"<row r="9"><c r="A9"><v>1<q:v>2</q:v></v></c></row>"#,
+        r#"<mc:AlternateContent><mc:Choice Requires="q"><row r="9"><c r="A9"><v>1</v></c></row></mc:Choice></mc:AlternateContent>"#,
+    ] {
+        assert_eq!(ghost(row), "xml_damaged", "{row}");
+    }
+    // An attribute of another namespace does not move a cell.
+    assert_eq!(with_sheet(|xml| xml.replace(r#"<c r="B2">"#, r#"<c q:r="Z99" r="B2">"#)), "accepted");
+    // Which of the two sheets would Excel open?
+    let mut parts = small_with(&[]).parts();
+    let workbook = parts.iter_mut().find(|part| part.0 == "xl/workbook.xml").unwrap();
+    workbook.1 = text(&workbook.1).replace(r#"r:id="rId1""#, r#"r:id="rId1" q:id="rId2""#).into_bytes();
+    assert_eq!(refusal(&zip(&parts)), "xml_damaged");
 }
 
 #[test]

@@ -122,6 +122,10 @@ impl<'a> Machine<'a> {
                 arithmetic(operator, &left, &right, last).into()
             }
             Binary::Join => join(&left, &right),
+            // In Excel `TRUE` is above any number and any text. In LibreOffice it is 1.
+            _ if left.is_bool() != right.is_bool() && !left.is_empty() && !right.is_empty() => {
+                Value::Error(Error::Unsupported)
+            }
             _ => Value::Bool(holds(operator, left.compare(&right))),
         })
     }

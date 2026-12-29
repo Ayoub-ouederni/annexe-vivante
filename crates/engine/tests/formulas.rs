@@ -66,9 +66,9 @@ const CASES: &[(&str, &str)] = &[
     ("#REF!+1", "#REF!"), ("B6+1", "#N/A"), ("2^-1", "0.5"), ("0^-1", "#DIV/0!"), ("-1^2", "1"), ("1E30^11", "#NUM!"),
     ("\"say \"\"hi\"\"\"", "say \"hi\""), ("Rate*2", "10"), ("Five+1", "6"), ("Terms!A1+terms!a2", "30"), ("'It''s 2'!A1+1", "1"), ("$A$1+A$2", "30"),
     // One number from many
-    ("SUM(A1:A6)", "26.6"), ("SUM(A1,A2,5)", "35"), ("SUM(\"5\",TRUE)", "6"), ("SUM(B4)", "0"), ("SUM(A1:B6)", "#N/A"), ("SUM(C:C)", "36"),
+    ("SUM(A1:A6)", "26.6"), ("SUM(A1,A2,5)", "35"), ("SUM(\"5\",TRUE)", "6"), ("SUM(B1)", "0"), ("SUM(A6:B6)", "#N/A"), ("SUM(C:C)", "36"),
     ("SUM(1:1)", "111"), ("SUM(A5)", "0"), ("SUM(D4:C1)", "1036"), ("AVERAGE(A1:A3)", "8.83333333333333"), ("AVERAGE(A5)", "#DIV/0!"),
-    ("COUNT(A1:B6)", "4"), ("COUNT(1,\"2\",\"x\")", "2"), ("COUNTA(A1:B6)", "10"), ("COUNTA(A5:D5)", "0"),
+    ("COUNT(A1:A6)", "4"), ("COUNT(1,\"2\",\"x\")", "2"), ("COUNTA(A1:B6)", "10"), ("COUNTA(A5:D5)", "0"),
     ("MIN(A1:A6)", "-3.5"), ("MAX(A1:A6,50)", "50"), ("MIN(A5)", "0"), ("MAX(B1:B3)", "0"), ("MEDIAN(C1:C4)", "7.5"), ("MEDIAN(C1:C3)", "5"),
     ("LARGE(C1:C4,1)", "20"), ("LARGE(C1:C4,5)", "#NUM!"), ("SMALL(C1:C4,2)", "5"),
     // Rounding
@@ -94,6 +94,10 @@ const CASES: &[(&str, &str)] = &[
     // Refused rather than guessed
     ("SQRT(4)", "unknown_function: SQRT"), ("NOW()", "changes_by_itself: NOW"), ("4^0.5", "unsupported_formula"), ("0^0", "unsupported_formula"),
     ("A1:A3+1", "unsupported_formula"), ("IFERROR(4^0.5,1)", "unsupported_formula"), ("VLOOKUP(\"mu*\",B1:D4,3,FALSE)", "unsupported_formula"),
+    ("AND(\"TRUE\")", "unsupported_formula"), ("\"1,000\"+1", "unsupported_formula"), ("LARGE(C1:C4,1.5)", "unsupported_formula"),
+    ("TRUE>1", "unsupported_formula"), ("B4=\"x\"", "unsupported_formula"), ("ISNUMBER(B4)", "unsupported_formula"),
+    ("MOD(1E11,7)", "unsupported_formula"), ("SUM(B1:B4)", "unsupported_formula"), ("COUNT(B1:B4)", "unsupported_formula"), ("SUMPRODUCT(B1:B4,C1:C4)", "unsupported_formula"),
+    ("COUNTIF(C1:C4,B6)", "unsupported_formula"), ("ROUND(1,99)", "unsupported_formula"),
     ("MATCH(5,A1:A6)", "unsupported_formula"), ("Loose+1", "unsupported_formula: Loose"), ("Nobody+1", "unsupported_formula: Nobody"),
     ("[1]Sheet!A1", "unsupported_formula: [1]Sheet!A1"), ("Table1[Amount]", "unsupported_formula: Table1[Amount]"), ("{1,2}", "unsupported_formula: {1,2}"),
     ("SUM(A1", "unsupported_formula: SUM(A1"), ("ROUND(1)", "unsupported_formula: ROUND(1)"), ("", "unsupported_formula: "), ("Gone!A1", "unsupported_formula: Gone!A1"),

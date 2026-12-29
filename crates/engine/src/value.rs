@@ -1,7 +1,7 @@
 //! What a cell can hold, and how spreadsheets compare and convert it.
 
 use crate::number::{Decimal, Number};
-use crate::refusal::Text;
+use crate::refusal::{push_number, Text};
 use core::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +79,11 @@ impl Value {
             Value::Empty => Ok(Number::ZERO),
             Value::Bool(true) => Ok(Number::ONE),
             Value::Bool(false) => Ok(Number::ZERO),
-            Value::Text(text) => Number::parse(text).ok_or(Error::Value),
+            // `$5`, `1,000` or a date may be a number too, depending on the country.
+            Value::Text(text) => Number::parse(text).ok_or(match text.iter().any(u8::is_ascii_digit) {
+                true => Error::Unsupported,
+                false => Error::Value,
+            }),
             Value::Error(error) => Err(*error),
         }
     }
@@ -89,6 +93,14 @@ impl Value {
             Value::Text(_) => Err(Error::Value),
             other => Ok(!other.to_number()?.is_zero()),
         }
+    }
+
+    pub fn is_bool(&self) -> bool {
+        matches!(self, Value::Bool(_))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Value::Empty)
     }
 
     /// The text `&` works with.
@@ -140,8 +152,12 @@ impl Value {
     pub fn matches_stored(&self, stored: &Value) -> bool {
         match (self, stored) {
             (Value::Number(a), Value::Number(b)) => a == b || close(*a, *b),
+            (Value::Error(Error::Unsupported), _) => false,
+            // Excel and LibreOffice do not always give an error the same name, and no
+            // calculation can tell one from another.
+            (Value::Error(_), Value::Error(_)) => true,
             // Google Sheets stores errors as plain text.
-            (Value::Error(error), Value::Text(text)) => error.text() == text.as_slice(),
+            (Value::Error(_), Value::Text(text)) => Error::parse(text).is_some(),
             (Value::Text(text), Value::Empty) => text.is_empty(),
             _ => self == stored,
         }
@@ -150,7 +166,9 @@ impl Value {
     /// The value as people would read it, for messages.
     pub fn display(&self) -> Text {
         match self {
-            Value::Number(number) => number_to_text(*number).unwrap_or_else(|| b"a number out of range".to_vec()),
+            Value::Number(number) => number_to_text(*number)
+                .or_else(|| number_to_scientific(*number))
+                .unwrap_or_else(|| b"a number out of range".to_vec()),
             Value::Error(error) => error.text().to_vec(),
             other => other.to_text().unwrap_or_default(),
         }
@@ -188,33 +206,20 @@ pub fn compare_text(a: &[u8], b: &[u8]) -> Ordering {
 
 /// Up to 15 digits, no exponent. `None` where a spreadsheet would switch to `1E+20`.
 fn number_to_text(number: Number) -> Option<Text> {
-    let Decimal { negative, mut digits, mut exponent } = number.to_decimal()?;
-    if digits == 0 {
-        return Some(b"0".to_vec());
-    }
-    while digits % 10 == 0 {
-        digits /= 10;
-        exponent += 1;
-    }
-    let mut reversed = Text::with_capacity(24);
-    while digits > 0 {
-        reversed.push(b'0' + (digits % 10) as u8);
-        digits /= 10;
-    }
-    let length = reversed.len() as i32;
-    if length + exponent > 20 || exponent < -20 {
+    let (negative, digits, exponent) = shown_digits(number)?;
+    let whole = digits.len() as i32 + exponent;
+    if whole > 20 || exponent < -20 {
         return None;
     }
     let mut text = Text::with_capacity(24);
     if negative {
         text.push(b'-');
     }
-    let whole = length + exponent;
     if whole <= 0 {
         text.extend_from_slice(b"0.");
         text.resize(text.len() + whole.unsigned_abs() as usize, b'0');
     }
-    for (i, digit) in reversed.iter().rev().enumerate() {
+    for (i, digit) in digits.iter().enumerate() {
         if i > 0 && i as i32 == whole {
             text.push(b'.');
         }
@@ -222,6 +227,46 @@ fn number_to_text(number: Number) -> Option<Text> {
     }
     text.resize(text.len() + exponent.max(0) as usize, b'0');
     Some(text)
+}
+
+/// `1.57E-9`, for messages about numbers too large or too small to be written out.
+fn number_to_scientific(number: Number) -> Option<Text> {
+    let (negative, digits, exponent) = shown_digits(number)?;
+    let magnitude = exponent + digits.len() as i32 - 1;
+    let mut text = Text::with_capacity(24);
+    if negative {
+        text.push(b'-');
+    }
+    text.push(digits[0]);
+    if digits.len() > 1 {
+        text.push(b'.');
+        text.extend_from_slice(&digits[1..]);
+    }
+    text.push(b'E');
+    if magnitude < 0 {
+        text.push(b'-');
+    }
+    push_number(&mut text, magnitude.unsigned_abs());
+    Some(text)
+}
+
+/// The sign, the digits without the zeros at the end, and the power of ten of the last one.
+fn shown_digits(number: Number) -> Option<(bool, Text, i32)> {
+    let Decimal { negative, mut digits, mut exponent } = number.to_decimal()?;
+    if digits == 0 {
+        return Some((false, b"0".to_vec(), 0));
+    }
+    while digits % 10 == 0 {
+        digits /= 10;
+        exponent += 1;
+    }
+    let mut text = Text::with_capacity(16);
+    while digits > 0 {
+        text.push(b'0' + (digits % 10) as u8);
+        digits /= 10;
+    }
+    text.reverse();
+    Some((negative, text, exponent))
 }
 
 #[cfg(test)]
@@ -244,6 +289,8 @@ mod tests {
             assert_eq!(number(value).display(), expected.as_bytes());
         }
         assert_eq!(number("1e25").to_text(), Err(Error::Unsupported));
+        assert_eq!(number("1e25").display(), b"1E25");
+        assert_eq!(number("-0.00000000157341700000012").display(), b"-1.57341700000012E-9");
     }
 
     #[test]

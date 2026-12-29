@@ -2,6 +2,10 @@
 //!
 //! It checks that elements are balanced. It refuses document types, entities of its own and
 //! CDATA, which spreadsheets never write and which other readers may understand differently.
+//!
+//! A workbook may hold elements that Excel is told to ignore, in a namespace of their own.
+//! Reading them would show the contract a cell that nobody sees on screen. So only the
+//! elements in the namespace of the first one are read; see [`Reader::strict`].
 
 use crate::limits;
 use crate::refusal::{Reason, Refusal, Text};
@@ -16,7 +20,7 @@ pub enum Event<'a> {
 
 /// An opening tag. An empty element (`<v/>`) is followed by its `Close`, like any other.
 pub struct Element<'a> {
-    /// Without its namespace prefix.
+    /// Without its namespace prefix, which is always the one of the first element.
     pub name: &'a [u8],
     attributes: &'a [u8],
 }
@@ -27,17 +31,40 @@ pub struct Reader<'a> {
     open: Vec<&'a [u8]>,
     /// An empty element was just opened: its `Close` comes next.
     closing: Option<&'a [u8]>,
+    /// The namespace prefix of the first element, once it is known.
+    prefix: Option<&'a [u8]>,
+    /// Refuse the elements of other namespaces instead of passing over them.
+    pub strict: bool,
 }
 
 fn damaged() -> Refusal {
     Refusal::new(Reason::XmlDamaged)
 }
 
-fn local_name(name: &[u8]) -> &[u8] {
+/// `x:row` is `x` and `row`.
+fn split_name(name: &[u8]) -> (&[u8], &[u8]) {
     match name.iter().position(|c| *c == b':') {
-        Some(colon) => &name[colon + 1..],
-        None => name,
+        Some(colon) => (&name[..colon], &name[colon + 1..]),
+        None => (&[], name),
     }
+}
+
+/// Whether an element gives another meaning to `prefix`, for itself and what it holds.
+fn redefines(attributes: &[u8], prefix: &[u8]) -> bool {
+    const MARK: &[u8] = b"xmlns";
+    let mut rest = attributes;
+    while let Some(at) = rest.iter().position(|c| *c == b'x') {
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix(MARK) {
+            let declared = after.strip_prefix(b":").unwrap_or(after);
+            let end = declared.iter().position(|c| *c == b'=' || is_space(*c)).unwrap_or(declared.len());
+            if declared[..end] == *prefix {
+                return true;
+            }
+        }
+        rest = &rest[1..];
+    }
+    false
 }
 
 fn is_space(c: u8) -> bool {
@@ -47,7 +74,7 @@ fn is_space(c: u8) -> bool {
 impl<'a> Reader<'a> {
     pub fn new(source: &'a [u8]) -> Self {
         let source = source.strip_prefix(b"\xef\xbb\xbf").unwrap_or(source);
-        Reader { source, at: 0, open: Vec::with_capacity(limits::XML_DEPTH), closing: None }
+        Reader { source, at: 0, open: Vec::with_capacity(limits::XML_DEPTH), closing: None, prefix: None, strict: false }
     }
 
     pub fn next(&mut self) -> Result<Event<'a>, Refusal> {
@@ -68,21 +95,23 @@ impl<'a> Reader<'a> {
                 Some(b'!') if self.source[self.at..].starts_with(b"<!--") => self.skip_past(b"-->")?,
                 Some(b'!') | None => return Err(damaged()),
                 Some(b'/') => return self.close_tag(),
-                Some(_) => return self.open_tag(),
+                Some(_) => match self.open_tag()? {
+                    Some(element) => return Ok(Event::Open(element)),
+                    None if self.strict => return Err(damaged()),
+                    None => self.skip()?,
+                },
             }
         }
     }
 
-    /// Text up to the end of the element just opened, ignoring the elements inside.
+    /// Text up to the end of the element just opened, which holds nothing else.
     pub fn text(&mut self) -> Result<Text, Refusal> {
-        let depth = self.depth();
         let mut text = Text::new();
         loop {
             match self.next()? {
                 Event::Text(part) => unescape_into(part, &mut text)?,
-                Event::Close(_) if self.depth() < depth => return Ok(text),
-                Event::End => return Err(damaged()),
-                _ => {}
+                Event::Close(_) => return Ok(text),
+                Event::Open(_) | Event::End => return Err(damaged()),
             }
         }
     }
@@ -124,10 +153,11 @@ impl<'a> Reader<'a> {
         if self.open.pop() != Some(name) {
             return Err(damaged());
         }
-        Ok(Event::Close(local_name(name)))
+        Ok(Event::Close(split_name(name).1))
     }
 
-    fn open_tag(&mut self) -> Result<Event<'a>, Refusal> {
+    /// `None` for an element of another namespace.
+    fn open_tag(&mut self) -> Result<Option<Element<'a>>, Refusal> {
         let start = self.at + 1;
         let end = tag_end(self.source, start).ok_or_else(damaged)?;
         self.at = end + 1;
@@ -138,15 +168,23 @@ impl<'a> Reader<'a> {
         if name.is_empty() {
             return Err(damaged());
         }
+        let (prefix, local) = split_name(name);
         if empty {
-            self.closing = Some(local_name(name));
+            self.closing = Some(local);
         } else {
             if self.open.len() == limits::XML_DEPTH {
                 return Err(damaged());
             }
             self.open.push(name);
         }
-        Ok(Event::Open(Element { name: local_name(name), attributes }))
+        let known = match self.prefix {
+            Some(first) => prefix == first && !redefines(attributes, first),
+            None => {
+                self.prefix = Some(prefix);
+                true
+            }
+        };
+        Ok(known.then_some(Element { name: local, attributes }))
     }
 }
 
@@ -172,9 +210,24 @@ fn tag_end(source: &[u8], start: usize) -> Option<usize> {
 }
 
 impl<'a> Element<'a> {
-    /// The raw value of an attribute, found by its name without prefix.
+    /// The raw value of an attribute.
     pub fn attribute(&self, name: &[u8]) -> Option<&'a [u8]> {
-        let mut rest = self.attributes;
+        self.find_attribute(&|key| key == name, self.attributes).map(|found| found.0)
+    }
+
+    /// The value of `r:id`, whatever the prefix. `None` if there are two of them.
+    pub fn relation_id(&self) -> Option<&'a [u8]> {
+        let named = |key: &[u8]| {
+            let (prefix, local) = split_name(key);
+            local == b"id" && !prefix.is_empty() && prefix != b"xmlns"
+        };
+        let (value, rest) = self.find_attribute(&named, self.attributes)?;
+        self.find_attribute(&named, rest).is_none().then_some(value)
+    }
+
+    /// The first attribute with the wanted name, and the attributes after it.
+    fn find_attribute(&self, wanted: &dyn Fn(&[u8]) -> bool, from: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+        let mut rest = from;
         while let Some(equal) = find(b'=', rest) {
             let mut key = &rest[..equal];
             while key.first().is_some_and(|c| is_space(*c)) {
@@ -192,11 +245,10 @@ impl<'a> Element<'a> {
                 return None;
             }
             let length = find(quote, &value[1..])?;
-            // `xmlns:id="..."` declares a prefix, it is not an attribute called `id`.
-            if local_name(key) == name && !key.starts_with(b"xmlns") {
-                return Some(&value[1..1 + length]);
-            }
             rest = &value[length + 2..];
+            if wanted(key) {
+                return Some((&value[1..1 + length], rest));
+            }
         }
         None
     }
@@ -205,9 +257,9 @@ impl<'a> Element<'a> {
         parse_u32(self.attribute(name)?)
     }
 
-    /// `1` and `true` both mean yes.
+    /// Whether a yes-or-no attribute is there and does not plainly say no.
     pub fn flag(&self, name: &[u8]) -> bool {
-        matches!(self.attribute(name), Some(b"1" | b"true"))
+        !matches!(self.attribute(name), None | Some(b"0" | b"false"))
     }
 
     pub fn text(&self, name: &[u8]) -> Result<Option<Text>, Refusal> {
@@ -279,11 +331,12 @@ mod tests {
 
     #[test]
     fn reads_attributes_whatever_the_style() {
-        let e = opened(b"<?xml version='1.0'?><!-- > --><x:c r = 'A1' t=\"s\" xmlns:q=\"u\" r:id='rId1' f=\"a>b\"/>");
+        let e = opened(b"<?xml version='1.0'?><!-- > --><x:c r = 'A1' t=\"s\" xmlns:q=\"u\" r:id='rId1' q:t='n' f=\"a>b\"/>");
         assert_eq!(e.name, b"c");
         assert_eq!(e.attribute(b"r"), Some(&b"A1"[..]));
         assert_eq!(e.attribute(b"t"), Some(&b"s"[..]));
-        assert_eq!(e.attribute(b"id"), Some(&b"rId1"[..]));
+        assert_eq!(e.relation_id(), Some(&b"rId1"[..]));
+        assert_eq!(e.attribute(b"id"), None);
         assert_eq!(e.attribute(b"f"), Some(&b"a>b"[..]));
         assert_eq!(e.attribute(b"q"), None);
         assert_eq!(e.attribute(b"missing"), None);
@@ -291,10 +344,39 @@ mod tests {
 
     #[test]
     fn collects_text() {
-        let mut reader = Reader::new(b"<a>1 &lt; <b>2</b> &#233;&#x20AC;&amp;<c/></a>");
+        let mut reader = Reader::new(b"<a>1 &lt; <!-- 3 -->2 &#233;&#x20AC;&amp;</a>");
         assert!(matches!(reader.next().unwrap(), Event::Open(_)));
         assert_eq!(reader.text().unwrap(), "1 < 2 é€&".as_bytes());
         assert!(matches!(reader.next().unwrap(), Event::End));
+        let mut reader = Reader::new(b"<a>1<b>2</b></a>");
+        reader.next().unwrap();
+        assert!(reader.text().is_err());
+    }
+
+    #[test]
+    fn passes_over_other_namespaces_or_refuses_them() {
+        for (source, seen) in [
+            (&b"<a><b/><q:b><b/></q:b><c/></a>"[..], "abc"),
+            (b"<a><b xmlns='other'><b/></b><c/></a>", "ac"),
+            (b"<a><b xmlns:q='fine'/><c/></a>", "abc"),
+            (b"<x:a xmlns:x='u'><x:b/><b/><x:c xmlns:x = 'other'/></x:a>", "ab"),
+            (b"<x:a><x:b xmlns='other'/><x:c/></x:a>", "abc"),
+        ] {
+            let read = |strict: bool| {
+                let mut reader = Reader::new(source);
+                reader.strict = strict;
+                let mut names = Text::new();
+                loop {
+                    match reader.next()? {
+                        Event::Open(element) => names.extend_from_slice(element.name),
+                        Event::End => return Ok::<Text, Refusal>(names),
+                        _ => {}
+                    }
+                }
+            };
+            assert_eq!(read(false).unwrap(), seen.as_bytes());
+            assert_eq!(read(true).is_err(), seen != "abc" || source.windows(3).any(|w| w == b"<q:"));
+        }
     }
 
     #[test]

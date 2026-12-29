@@ -1,0 +1,16 @@
+[package]
+name = "lab"
+description = "Compares the engine with a real processor and with real spreadsheets. Not part of the contract."
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+engine = { path = "../engine", features = ["lab"] }
+
+[profile.release]
+debug = 0
+overflow-checks = true

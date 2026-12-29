@@ -300,18 +300,14 @@ impl Number {
         if decimal.digits == 0 || dropped <= 0 {
             return self;
         }
-        let kept = decimal.drop_digits(dropped as u32, rounding);
+        let kept = decimal.settle(dropped as u32, rounding).drop_digits(dropped as u32, rounding);
         Self::from_decimal(Decimal { negative: decimal.negative, digits: kept, exponent: -places }).unwrap_or(self)
     }
 
     /// The largest integer not above the number, forgiving the noise after the 15th digit.
     pub fn floor(self) -> Self {
-        let near = self.round(0, Rounding::TowardZero);
-        if self.is_negative() && near != self.fifteen_digits() {
-            near.sub(Self::ONE)
-        } else {
-            near
-        }
+        // Away from zero is down for a negative number, and exact integers stay in place.
+        self.round(0, if self.is_negative() { Rounding::AwayFromZero } else { Rounding::TowardZero })
     }
 
     /// The number a spreadsheet user believes they see.
@@ -339,6 +335,23 @@ impl Number {
 }
 
 impl Decimal {
+    /// Moves a value one step away from the limit onto the limit: a long calculation that
+    /// should give 3000 may give 3000.00000000001, and rounding that up must not give 4000.
+    fn settle(mut self, count: u32, rounding: Rounding) -> Self {
+        if !(4..18).contains(&count) {
+            return self;
+        }
+        let unit = POWERS_OF_TEN[count as usize];
+        let limit = if rounding == Rounding::Nearest { unit / 2 } else { 0 };
+        let rest = self.digits % unit;
+        if rest + 1 == limit || rest + 1 == unit && limit == 0 {
+            self.digits += 1;
+        } else if rest == limit + 1 {
+            self.digits -= 1;
+        }
+        self
+    }
+
     /// The digits left after removing the last `count`.
     fn drop_digits(&self, count: u32, rounding: Rounding) -> u64 {
         if count >= 18 {
@@ -492,6 +505,14 @@ mod tests {
         ];
         for (value, places, rounding, expected) in cases {
             assert_eq!(n(value).round(places, rounding), n(expected), "{value} to {places}");
+        }
+        // One step of the 15th digit away from the limit is noise.
+        for (value, rounding, expected) in [
+            ("3.00000000000001", Rounding::AwayFromZero, "3"), ("2.99999999999999", Rounding::TowardZero, "3"),
+            ("2.49999999999999", Rounding::Nearest, "3"), ("2.50000000000001", Rounding::Nearest, "3"),
+            ("2.99999999999998", Rounding::TowardZero, "2"), ("2.0000000001", Rounding::AwayFromZero, "3"),
+        ] {
+            assert_eq!(n(value).round(0, rounding), n(expected), "{value}");
         }
     }
 

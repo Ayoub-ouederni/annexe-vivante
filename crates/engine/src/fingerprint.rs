@@ -86,5 +86,5 @@ fn describe(program: &Program, ops: &[Op], known: &[Hash]) -> Vec<u8> {
 }
 
 fn is_label(content: &Content) -> bool {
-    matches!(content, Content::Value(Value::Text(_) | Value::Bool(_)))
+    matches!(content, Content::Value(Value::Text(_)))
 }

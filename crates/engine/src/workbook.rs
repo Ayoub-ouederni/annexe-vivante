@@ -9,6 +9,7 @@ use crate::package::{xml, Archive};
 use crate::refusal::{Position, Reason, Refusal, Text};
 use crate::value::{Error, Value};
 use alloc::vec::Vec;
+use core::ops::RangeInclusive;
 
 /// A cell as the file describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -192,7 +193,7 @@ fn read_outline(source: &[u8]) -> Result<Outline, Refusal> {
                     return Err(Reason::FileTooLarge.into());
                 }
                 outline.names.sheets.push(name);
-                outline.relation_ids.push(element.text(b"id")?.ok_or(Reason::XmlDamaged)?);
+                outline.relation_ids.push(element.relation_id().ok_or(Reason::XmlDamaged)?.to_vec());
             }
             Event::Open(element) if element.name == b"definedName" => {
                 let name = element.text(b"name")?.ok_or(Reason::XmlDamaged)?;
@@ -260,8 +261,7 @@ impl<'a> SheetReader<'a> {
     }
 
     fn read_into(&mut self, cells: &mut Vec<SourceCell>) -> Result<(), Refusal> {
-        // Ranges of hidden columns.
-        let mut hidden: Vec<(u32, u32)> = Vec::new();
+        let mut hiding = Hiding::default();
         let first_cell = cells.len();
         let (mut root, mut read) = (true, false);
         loop {
@@ -275,16 +275,22 @@ impl<'a> SheetReader<'a> {
                 }
                 Event::Open(element) if element.name == b"cols" => {}
                 Event::Open(element) if element.name == b"col" => {
-                    if element.flag(b"hidden") || is_zero(element.attribute(b"width")) {
-                        let first = element.number(b"min").ok_or(Reason::XmlDamaged)?;
-                        hidden.push((first, element.number(b"max").ok_or(Reason::XmlDamaged)?));
-                    }
+                    let range = element.number(b"min").zip(element.number(b"max")).ok_or(Reason::XmlDamaged)?;
+                    let hidden = element.flag(b"hidden") || is_too_thin(element.attribute(b"width"));
+                    hiding.columns.push((range.0..=range.1, hidden));
+                }
+                Event::Open(element) if element.name == b"sheetFormatPr" => {
+                    hiding.other_rows = element.flag(b"zeroHeight") || is_too_thin(element.attribute(b"defaultRowHeight"));
+                    hiding.other_columns = is_too_thin(element.attribute(b"defaultColWidth"));
                 }
                 Event::Open(element) if element.name == b"sheetData" => {
                     if core::mem::replace(&mut read, true) {
                         return Err(Refusal::new(Reason::XmlDamaged).in_sheet(self.name));
                     }
-                    self.rows(cells, &hidden)?
+                    // Here, a cell that Excel would ignore is a trap.
+                    self.reader.strict = true;
+                    self.rows(cells, &hiding)?;
+                    self.reader.strict = false;
                 }
                 Event::Open(element) if element.name == b"mergeCells" => {}
                 Event::Open(element) if element.name == b"mergeCell" => self.merge(&element, &cells[first_cell..])?,
@@ -315,7 +321,7 @@ impl<'a> SheetReader<'a> {
         }
     }
 
-    fn rows(&mut self, cells: &mut Vec<SourceCell>, hidden: &[(u32, u32)]) -> Result<(), Refusal> {
+    fn rows(&mut self, cells: &mut Vec<SourceCell>, hiding: &Hiding) -> Result<(), Refusal> {
         let mut shared: Shared = Vec::new();
         let mut last_row = 0;
         loop {
@@ -330,13 +336,14 @@ impl<'a> SheetReader<'a> {
                     }
                     last_row = row;
                     let first_cell = cells.len();
-                    let row_hidden = element.flag(b"hidden") || is_zero(element.attribute(b"ht"));
+                    let height = element.attribute(b"ht");
+                    let row_hidden = element.flag(b"hidden") || is_too_thin(height) || height.is_none() && hiding.other_rows;
                     self.row(row, cells, &mut shared)?;
                     if let Some(cell) = cells.get(first_cell).filter(|_| row_hidden) {
                         return Err(self.refuse(Reason::HiddenRow, row, cell.at.column));
                     }
                     for cell in &cells[first_cell..] {
-                        if hidden.iter().any(|(first, last)| (*first..=*last).contains(&cell.at.column)) {
+                        if hiding.hides_column(cell.at.column) {
                             return Err(self.refuse(Reason::HiddenColumn, row, cell.at.column));
                         }
                     }
@@ -406,7 +413,8 @@ impl<'a> SheetReader<'a> {
                         return Err(twice());
                     }
                     let text = self.reader.text()?;
-                    stored = self.value(kind, text, at)?;
+                    let blank = text.is_empty() && kind != b"str";
+                    stored = if blank { Value::Empty } else { self.value(kind, text, at)? };
                 }
                 Event::Open(element) if element.name == b"is" => {
                     if stored != Value::Empty {
@@ -452,12 +460,11 @@ impl<'a> SheetReader<'a> {
     fn value(&self, kind: &[u8], text: Text, at: Position) -> Result<Value, Refusal> {
         let damaged = || Refusal::new(Reason::XmlDamaged).at(self.name, at.row, at.column);
         Ok(match kind {
-            b"n" if text.is_empty() => Value::Empty,
-            b"n" => Value::Number(Number::parse(&text).ok_or_else(|| {
+            b"n" => Value::Number(Number::parse(text.trim_ascii()).ok_or_else(|| {
                 Refusal::new(Reason::NumberOutOfRange).at(self.name, at.row, at.column).found(&text)
             })?),
             b"s" => {
-                let index = xml::parse_u32(&text).ok_or_else(damaged)? as usize;
+                let index = xml::parse_u32(text.trim_ascii()).ok_or_else(damaged)? as usize;
                 Value::Text(self.strings.get(index).ok_or_else(damaged)?.clone())
             }
             b"b" => Value::Bool(text == b"1" || text == b"true"),
@@ -478,8 +485,28 @@ fn column_in_row(name: &[u8], row: u32) -> Option<u32> {
     (corner.row?.index == row).then_some(corner.column?.index)
 }
 
-/// `0`, `0.0`: a height or a width of nothing.
-fn is_zero(size: Option<&[u8]>) -> bool {
-    size.is_some_and(|text| Number::parse(text).is_some_and(Number::is_zero))
+/// The rows and columns of a sheet that do not show.
+#[derive(Default)]
+struct Hiding {
+    /// The columns described one by one, and whether they are hidden.
+    columns: Vec<(RangeInclusive<u32>, bool)>,
+    /// Whether the rows and the columns without a description are hidden.
+    other_rows: bool,
+    other_columns: bool,
+}
+
+impl Hiding {
+    fn hides_column(&self, column: u32) -> bool {
+        let mut described = self.columns.iter().filter(|(range, _)| range.contains(&column)).map(|(_, hidden)| *hidden);
+        match described.next() {
+            Some(hidden) => hidden || described.any(|hidden| hidden),
+            None => self.other_columns,
+        }
+    }
+}
+
+/// A height under one point, or a width under one character, shows nothing.
+fn is_too_thin(size: Option<&[u8]>) -> bool {
+    size.is_some_and(|text| Number::parse(text).is_none_or(|size| size.less_than(Number::ONE)))
 }
 

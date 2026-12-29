@@ -142,8 +142,9 @@ fn yes(value: bool) -> Item {
 
 // ---- Numbers in, one number out
 
-/// Gives every number of the arguments to `see`. Inside areas, text and booleans are passed
-/// over; typed directly, they are converted, as spreadsheets do.
+/// Gives every number of the arguments to `see`. Inside areas, text is passed over; typed
+/// directly, it is converted, as spreadsheets do. A `TRUE` inside an area counts as 1 in
+/// LibreOffice and not at all in Excel: refused, since two people would see two sums.
 fn each_number(m: &Machine, arguments: &[Item], see: &mut dyn FnMut(Number)) -> Result<(), Error> {
     for argument in arguments {
         match argument {
@@ -156,6 +157,10 @@ fn each_number(m: &Machine, arguments: &[Item], see: &mut dyn FnMut(Number)) -> 
                     }
                     Value::Error(error) => {
                         problem = Some(*error);
+                        false
+                    }
+                    Value::Bool(_) => {
+                        problem = Some(Error::Unsupported);
                         false
                     }
                     _ => true,
@@ -214,15 +219,19 @@ fn max(m: &Machine, a: &[Item]) -> Item {
 }
 
 fn count(m: &Machine, a: &[Item]) -> Item {
-    let mut count = 0;
+    let (mut count, mut doubt) = (0, false);
     for argument in a {
         match argument {
             Item::Area(area) => m.visit(area, &mut |_, _, value| {
                 count += matches!(value, Value::Number(_)) as i64;
+                doubt |= matches!(value, Value::Bool(_));
                 true
             }),
             other => count += m.number(other).is_ok() as i64,
         }
+    }
+    if doubt {
+        return fail(Error::Unsupported);
     }
     Number::from_int(count).into()
 }
@@ -262,7 +271,11 @@ fn median(m: &Machine, a: &[Item]) -> Item {
 fn nth(m: &Machine, a: &[Item], from_end: bool) -> Item {
     let find = || {
         let all = sorted(m, &a[..1])?;
-        let rank = m.number(&a[1])?.to_int();
+        let rank = m.number(&a[1])?;
+        if !rank.is_integer() {
+            return Err(Error::Unsupported);
+        }
+        let rank = rank.to_int();
         if rank < 1 || rank > all.len() as i64 {
             return Err(Error::Number);
         }
@@ -286,7 +299,10 @@ fn rounded(m: &Machine, a: &[Item], rounding: Rounding) -> Item {
     let compute = || {
         let number = m.number(&a[0])?;
         let places = a.get(1).map_or(Ok(Number::ZERO), |places| m.number(places))?;
-        Ok(number.round(places.to_int().clamp(-40, 40) as i32, rounding))
+        match places.to_int() {
+            places @ -15..=15 => Ok(number.round(places as i32, rounding)),
+            _ => Err(Error::Unsupported),
+        }
     };
     item(compute())
 }
@@ -328,6 +344,10 @@ fn modulo(m: &Machine, a: &[Item]) -> Item {
         if divisor.is_zero() {
             return Err(Error::DivisionByZero);
         }
+        // With ten digits before the point, too few are left after it.
+        if !number.abs().less_than(Number::from_int(10_000_000_000)) {
+            return Err(Error::Unsupported);
+        }
         Ok(number.sub(divisor.mul(number.div(divisor).floor())))
     }))
 }
@@ -350,8 +370,8 @@ fn multiple(m: &Machine, a: &[Item], up: bool) -> Item {
             return Err(if number.is_negative() { Error::Unsupported } else { Error::Number });
         }
         let count = number.div(step);
-        let whole = if up { count.negate().floor().negate() } else { count.floor() };
-        Ok(whole.mul(step))
+        let steps = if up { count.negate().floor().negate() } else { count.floor() };
+        Ok(steps.mul(step))
     }))
 }
 
@@ -419,8 +439,12 @@ fn conditions(m: &Machine, a: &[Item], all: bool) -> Item {
     let (mut result, mut any, mut problem) = (all, false, None);
     let mut see = |value: &Value, typed: bool| -> bool {
         match value {
-            Value::Empty if !typed => {}
-            Value::Text(_) if !typed => {}
+            Value::Empty | Value::Text(_) if !typed => {}
+            // `AND("TRUE")` holds in Excel and fails elsewhere.
+            Value::Text(_) => {
+                problem = Some(Error::Unsupported);
+                return false;
+            }
             other => match other.to_condition() {
                 Ok(holds) => {
                     any = true;
@@ -467,7 +491,8 @@ fn is_blank(m: &Machine, a: &[Item]) -> Item {
 
 fn is_number(m: &Machine, a: &[Item]) -> Item {
     match m.scalar(&a[0]) {
-        Value::Error(Error::Unsupported) => fail(Error::Unsupported),
+        // LibreOffice says that `TRUE` is a number, Excel says it is not.
+        Value::Error(Error::Unsupported) | Value::Bool(_) => fail(Error::Unsupported),
         value => yes(matches!(value, Value::Number(_))),
     }
 }
@@ -541,7 +566,11 @@ fn search(m: &Machine, wanted: &Value, line: &Area, kind: Search) -> Result<u32,
                 return found.is_none();
             }
             Search::UpTo if order.is_le() => found = Some(row + column),
-            Search::DownTo if order.is_ge() => found = Some(row + column),
+            Search::DownTo if order.is_ge() => {
+                // Which one of two equal values is found depends on the spreadsheet.
+                disorder |= order.is_eq() && previous.is_some_and(|previous| previous.compare(value).is_eq());
+                found = Some(row + column);
+            }
             _ => {}
         }
         // Spreadsheets jump through the list and miss values when it is not in order.
@@ -660,6 +689,10 @@ fn sum_product(m: &Machine, a: &[Item]) -> Item {
                         problem = Some(*error);
                         return false;
                     }
+                    Value::Bool(_) => {
+                        problem = Some(Error::Unsupported);
+                        return false;
+                    }
                     _ => product = Number::ZERO,
                 }
             }
@@ -682,7 +715,7 @@ impl Criterion {
     fn read(m: &Machine, argument: &Item) -> Result<Self, Error> {
         let text = match m.scalar(argument) {
             Value::Text(text) => text,
-            Value::Error(error) => return Err(error),
+            Value::Error(_) => return Err(Error::Unsupported),
             Value::Empty => return Ok(Criterion { accepts: Ordering::is_eq, exact: true, value: Number::ZERO.into() }),
             value => return Ok(Criterion { accepts: Ordering::is_eq, exact: true, value }),
         };
@@ -697,11 +730,17 @@ impl Criterion {
         };
         let wild = rest.iter().any(|c| matches!(c, b'*' | b'?' | b'~'));
         let word = rest.eq_ignore_ascii_case(b"TRUE") || rest.eq_ignore_ascii_case(b"FALSE");
-        if rest.is_empty() || wild || word {
+        // `#N/A` as a text counts the errors, in some spreadsheets.
+        if rest.is_empty() || wild || word || rest[0] == b'#' {
             return Err(Error::Unsupported);
         }
         let value = Number::parse(rest).map_or_else(|| Value::Text(rest.to_vec()), Value::Number);
         Ok(Criterion { accepts, exact, value })
+    }
+
+    /// Whether spreadsheets disagree: some count the text `5` as the number 5.
+    fn is_doubtful(&self, value: &Value) -> bool {
+        matches!((value, &self.value), (Value::Text(text), Value::Number(_)) if text.iter().any(u8::is_ascii_digit))
     }
 
     fn holds(&self, value: &Value) -> bool {
@@ -760,11 +799,15 @@ fn sum_where(m: &Machine, summed: &Area, tests: &[(Area, Criterion)]) -> Result<
     let (mut total, mut problem) = (Number::ZERO, None);
     m.visit(summed, &mut |row, column, value| {
         let selected = tests.iter().all(|(tested, criterion)| {
-            criterion.holds(m.cell(tested.sheet, tested.first_row + row, tested.first_column + column))
+            let value = m.cell(tested.sheet, tested.first_row + row, tested.first_column + column);
+            if criterion.is_doubtful(value) {
+                problem = Some(Error::Unsupported);
+            }
+            criterion.holds(value)
         });
         match value {
             Value::Number(number) if selected => total = total.add(*number),
-            Value::Error(error) if selected => problem = Some(*error),
+            Value::Error(error) if selected => problem = problem.or(Some(*error)),
             _ => {}
         }
         problem.is_none()
@@ -776,12 +819,16 @@ fn count_if(m: &Machine, a: &[Item]) -> Item {
     let compute = || {
         let Item::Area(area) = &a[0] else { return Err(Error::Unsupported) };
         let criterion = Criterion::read(m, &a[1])?;
-        let (mut count, mut filled) = (0i64, 0i64);
+        let (mut count, mut filled, mut doubt) = (0i64, 0i64, false);
         m.visit(area, &mut |_, _, value| {
             filled += 1;
             count += criterion.holds(value) as i64;
-            true
+            doubt |= criterion.is_doubtful(value);
+            !doubt
         });
+        if doubt {
+            return Err(Error::Unsupported);
+        }
         if criterion.holds_for_empty() {
             count += area.rows() as i64 * area.columns() as i64 - filled;
         }

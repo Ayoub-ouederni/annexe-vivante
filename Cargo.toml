@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# Built apart, because it raises the size limits of the engine.
+exclude = ["crates/lab"]
 
 [workspace.package]
 version = "0.1.0"
