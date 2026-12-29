@@ -74,6 +74,8 @@ const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, s
 
 export class Network {
   private servers = SERVERS.map((url) => new rpc.Server(url));
+  /** The ledger of our last transaction. */
+  private seen = 0;
 
   /** Asks the main server, then the other one if it does not answer. */
   private async ask<T>(question: (server: rpc.Server) => Promise<T>): Promise<T> {
@@ -89,13 +91,24 @@ export class Network {
     throw new Unreachable();
   }
 
-  async latestLedger(): Promise<number> {
-    return (await this.ask((server) => server.getLatestLedger())).sequence;
+  /** The same, from a server that knows our last transaction: some are a few seconds late. */
+  private async askLatest<T extends { latestLedger: number }>(
+    question: (server: rpc.Server) => Promise<T>,
+  ): Promise<T> {
+    for (let second = 0; second < 30; second++) {
+      const answer = await this.ask(question);
+      if (answer.latestLedger >= this.seen) return answer;
+      await wait(1);
+    }
+    throw new Unreachable();
   }
 
-  /** The entries of the ledger under these keys, those that exist. */
-  async entries(...keys: xdr.LedgerKey[]) {
-    return (await this.ask((server) => server.getLedgerEntries(...keys))).entries;
+  /** An account, ready to send its next transaction. `null` if it does not exist. */
+  private async account(address: string): Promise<Account | null> {
+    const accountId = Keypair.fromPublicKey(address).xdrPublicKey();
+    const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
+    const [entry] = (await this.askLatest((server) => server.getLedgerEntries(key))).entries;
+    return entry?.val.type === 'account' ? new Account(address, `${entry.val.account.seqNum}`) : null;
   }
 
   /**
@@ -139,7 +152,7 @@ export class Network {
     let simulation = await this.simulate(transaction);
     const wanted = (simulation.result?.auth ?? []).map(signerOf);
     if (wanted.some((address) => address)) {
-      const until = (await this.latestLedger()) + SIGNATURE_LEDGERS;
+      const until = simulation.latestLedger + SIGNATURE_LEDGERS;
       const auth = await Promise.all(
         simulation.result!.auth.map((entry, i) => {
           if (!wanted[i]) return entry;
@@ -179,23 +192,18 @@ export class Network {
   /** Creates an account with 10,000 test lumens. */
   async fund(address: string): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const answer = await fetch(`${FRIENDBOT}?addr=${address}`).catch(() => null);
-      if (answer?.ok) return;
-      await wait(1 + attempt);
-      // The answer may have been lost after the account was created.
-      if (await this.exists(address)) return;
+      await fetch(`${FRIENDBOT}?addr=${address}`).catch(() => null);
+      // The answer may be lost and the account created, or the account not visible yet.
+      for (let second = 0; second < 5; second++) {
+        if (await this.exists(address)) return;
+        await wait(1);
+      }
     }
     throw new Unreachable();
   }
 
   async exists(address: string): Promise<boolean> {
-    return this.ask((server) => server.getAccountEntry(address)).then(
-      () => true,
-      (error) => {
-        if (error instanceof Unreachable) throw error;
-        return false;
-      },
-    );
+    return (await this.account(address)) !== null;
   }
 
   private async build(
@@ -203,7 +211,8 @@ export class Network {
     source: string,
     footprint?: xdr.SorobanTransactionData,
   ): Promise<Transaction> {
-    const account = await this.ask((server) => server.getAccount(source));
+    const account = await this.account(source);
+    if (!account) throw new Rejected('This account does not exist on the test network yet.');
     const builder = new TransactionBuilder(account, { fee: FEE, networkPassphrase: PASSPHRASE });
     operations.forEach((operation) => builder.addOperation(operation));
     if (footprint) builder.setSorobanData(footprint);
@@ -211,7 +220,7 @@ export class Network {
   }
 
   private async simulate(transaction: Transaction): Promise<rpc.Api.SimulateTransactionSuccessResponse> {
-    const simulation = await this.ask((server) => server.simulateTransaction(transaction, LEEWAY));
+    const simulation = await this.askLatest((server) => server.simulateTransaction(transaction, LEEWAY));
     if (rpc.Api.isSimulationError(simulation)) throw Rejected.from(simulation.error);
     if (rpc.Api.isSimulationRestore(simulation)) {
       throw new Rejected(
@@ -247,7 +256,10 @@ export class Network {
   private async confirm(hash: string): Promise<Receipt> {
     for (let second = 0; second < 90; second++) {
       const found = await this.ask((server) => server.getTransaction(hash));
-      if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return { hash, value: found.returnValue };
+      if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        this.seen = Math.max(this.seen, found.ledger);
+        return { hash, value: found.returnValue };
+      }
       if (found.status === rpc.Api.GetTransactionStatus.FAILED) {
         throw new Rejected(`Transaction ${hash} failed.`);
       }

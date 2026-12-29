@@ -8,7 +8,7 @@ import type { Reading, Refusal } from '../lib/engine';
 import { Rejected, Unreachable, type Signer } from '../lib/network';
 import { explainCode, type Schedule } from '../lib/schedule';
 import type { Transaction } from '../lib/session';
-import { Token } from '../lib/token';
+import { demonstration, takeSome, Token } from '../lib/token';
 import { commit, type Cheat } from '../lib/cheats';
 import { useCase, type Case, type Trouble, type Waiting } from './case';
 import { Explain } from './Explain';
@@ -180,6 +180,12 @@ function OpenDesk(props: Opened) {
     setBusy(label);
     setProblem(null);
     try {
+      const wallet = hands.anyone;
+      if (wallet && !(await network.exists(wallet.address))) {
+        setBusy('Opening an account on the test network');
+        await network.fund(wallet.address);
+        setBusy(label);
+      }
       await work();
     } catch (error) {
       console.warn(error);
@@ -207,7 +213,16 @@ function OpenDesk(props: Opened) {
     pay: (amount: bigint) =>
       run('The money is on its way', async () => {
         const token = new Token(network, status!.token);
-        const moved = await token.transfer(hands.buyer!, schedule!.address, amount);
+        const buyer = hands.buyer!;
+        if (((await token.balance(buyer.address)) ?? 0n) < amount) {
+          const money = demonstration(world.deployment);
+          if (token.address !== money.address) throw new Error('This wallet does not have that much.');
+          setBusy('First, some demonstration dollars');
+          const taken = await takeSome(money, network, buyer);
+          onTransaction({ what: 'Demonstration dollars taken', hash: taken.hash });
+          setBusy('The money is on its way');
+        }
+        const moved = await token.transfer(buyer, schedule!.address, amount);
         onTransaction({ what: `${formatAmount(amount)} arrive`, hash: moved.hash });
         setBusy('The contract shares it');
         await share(amount);

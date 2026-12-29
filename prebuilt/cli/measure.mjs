@@ -31,11 +31,11 @@ for (const name of names) {
 		title: shape,
 		file: await open(name),
 		keeper: 0
-	});
+	}).catch((error) => console.log(`| ${shape} | ${error.message} |`));
+	if (!saved) continue;
 	const { schedule, people, buyer, keeper, file, transactions } = openSession(world.network, saved);
 	const others = people.filter((person) => person !== keeper);
-	const signed = await schedule.sign(others, await sha256(file), keeper);
-	if (signed.value.kind !== "active") throw new Error(`${shape}: ${signed.value.kind}`);
+	const signed = others.length > 0 ? await schedule.sign(others, await sha256(file), keeper) : null;
 	const addresses = people.map((person) => person.address);
 	const next = withAddresses(world.engine, await open(`${shape}.next.xlsx`), addresses);
 	const proposed = await schedule.propose(keeper, next);
@@ -44,11 +44,11 @@ for (const name of names) {
 	const shared = await schedule.distribute(buyer);
 	const hashes = [
 		transactions.at(-1).hash,
-		signed.hash,
+		signed?.hash,
 		proposed.hash,
 		shared.hash
 	];
-	const costs = await Promise.all(hashes.map(cost));
+	const costs = await Promise.all(hashes.map((hash) => hash && cost(hash)));
 	console.log(`| ${[
 		shape,
 		...costs,

@@ -12,6 +12,7 @@ import { Network, newSigner } from '../web/src/lib/network';
 import { createSession, FILM, filmPlot, openSession, withAddresses } from '../web/src/lib/session';
 import { Token } from '../web/src/lib/token';
 import { keepAlive } from './keep';
+import { writeReadme } from './readme';
 import { dollars, expect, loadEngine, read, root } from './terminal';
 
 const network = new Network();
@@ -110,4 +111,5 @@ expect('greedy file', waiting.value.kind, 'waiting');
 
 await keepAlive(network, deployment, deployer);
 await writeFile(new URL('prebuilt/deployment.json', root), `${JSON.stringify(deployment, null, 2)}\n`);
-console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json`);
+await writeReadme(deployment);
+console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json and README.md`);

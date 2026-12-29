@@ -176,7 +176,7 @@ function ToSign({
           fingerprint of the whole file: one letter more, and it is another file.
         </p>
         {buttons}
-        {mine.length === 0 && <NoHands hands={hands} />}
+        {mine.length === 0 && <NoHands hands={hands} signed={proposal.signed} />}
       </>
     );
   }
@@ -190,19 +190,24 @@ function ToSign({
         {missing.length === 1 ? 'this person signs' : 'they sign'}.
       </p>
       {buttons}
-      {mine.length === 0 && <NoHands hands={hands} />}
+      {mine.length === 0 && <NoHands hands={hands} signed={proposal.signed} />}
       {reading.refused && <p class="problem">{reasonText(reading.refused)}</p>}
     </>
   );
 }
 
-const NoHands = ({ hands }: { hands: Hands }) => (
-  <p class="hint">
-    {hands.anyone
-      ? 'Your wallet is not one of these people.'
-      : 'Only these people can sign, each with their own wallet.'}
-  </p>
-);
+function NoHands({ hands, signed }: { hands: Hands; signed: string[] }) {
+  if (hands.signers.some(({ address }) => signed.includes(address))) {
+    return <p class="hint">You have signed. The others open the link of this page with their own wallet.</p>;
+  }
+  return (
+    <p class="hint">
+      {hands.anyone
+        ? 'Your wallet is not one of these people.'
+        : 'Only these people can sign, each with their own wallet.'}
+    </p>
+  );
+}
 
 function Effects({
   comparison,

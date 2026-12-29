@@ -1,0 +1,20 @@
+Live Schedule (Annexe vivante)
+Copyright 2026 the authors of Live Schedule
+
+Licensed under the Apache License, Version 2.0.
+
+The page in prebuilt/page contains:
+
+- Fonts under the SIL Open Font License 1.1, https://openfontlicense.org
+  - Sofia Sans, Sofia Sans Extra Condensed: Copyright 2019 The Sofia Sans Project Authors
+  - La Belle Aurore, Zeyada: Copyright (c) 2010, Kimberly Geswein
+  - Mr Dafoe, Mrs Saint Delafield: Copyright (c) 2011 Alejandro Paul
+  - Reenie Beanie: Copyright (c) 2010, James Grieshaber
+- A font under the Apache License 2.0
+  - Homemade Apple: Copyright (c) 2010 by Font Diner, Inc.
+- @stellar/stellar-sdk, Apache License 2.0
+- @creit.tech/stellar-wallets-kit, MIT License
+- Preact, MIT License
+
+The film template follows the order of payments of the recoupment schedule published by
+the New Zealand Film Commission. No file of theirs is included.

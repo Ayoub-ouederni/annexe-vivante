@@ -62,6 +62,12 @@ export const demonstration = ({ token, faucet }: Deployment): Currency => ({
   },
 });
 
+/** For somebody who comes with their own wallet: opens it to a currency, and puts some in it. */
+export async function takeSome(currency: Currency, network: Network, who: Signer): Promise<Receipt> {
+  await network.send([Operation.changeTrust({ asset: currency.asset })], who);
+  return currency.fill(network, who);
+}
+
 const USDC = new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
 
 /** Circle's own test dollars, bought with test lumens on the exchange of the test network. */

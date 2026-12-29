@@ -36,18 +36,22 @@ async function cost(hash: string): Promise<string> {
 const names = (await readdir(folder)).filter((name) => name.endsWith('.first.xlsx')).sort();
 for (const name of names) {
   const shape = name.replace('.first.xlsx', '');
-  const saved = await createSession(world, { title: shape, file: await open(name), keeper: 0 });
+  const saved = await createSession(world, { title: shape, file: await open(name), keeper: 0 }).catch(
+    // New addresses make a file a little longer, and some have no room left at all.
+    (error) => console.log(`| ${shape} | ${error.message} |`),
+  );
+  if (!saved) continue;
   const { schedule, people, buyer, keeper, file, transactions } = openSession(world.network, saved);
   const others = people.filter((person) => person !== keeper);
-  const signed = await schedule.sign(others, await sha256(file), keeper);
-  if (signed.value.kind !== 'active') throw new Error(`${shape}: ${signed.value.kind}`);
+  // Somebody alone in their table signs by proposing.
+  const signed = others.length > 0 ? await schedule.sign(others, await sha256(file), keeper) : null;
   const addresses = people.map((person) => person.address);
   const next = withAddresses(world.engine, await open(`${shape}.next.xlsx`), addresses);
   const proposed = await schedule.propose(keeper, next!);
   if (proposed.value.kind === 'refused') throw new Error(`${shape}: ${proposed.value.refusal.reason}`);
   await token.transfer(buyer, schedule.address, 18_400n * ONE);
   const shared = await schedule.distribute(buyer);
-  const hashes = [transactions.at(-1)!.hash, signed.hash, proposed.hash, shared.hash];
-  const costs = await Promise.all(hashes.map(cost));
+  const hashes = [transactions.at(-1)!.hash, signed?.hash, proposed.hash, shared.hash];
+  const costs = await Promise.all(hashes.map((hash) => hash && cost(hash)));
   console.log(`| ${[shape, ...costs, `${proposed.hash}`].join(' | ')} |`);
 }

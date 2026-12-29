@@ -30,21 +30,23 @@ There are also plain limits: 1,500 cells, 40 lines of payees, 144 KB of XML, 16 
 
 The test looks for the largest sheet of each kind that the engine accepts, then measures it. "Next version" is the heaviest call: the same sheet with every row moved down by one, compared with the first version.
 
-| Sheet | Largest size | First version | Next version | `distribute` |
-|---|---|---|---|---|
-| Rows with a number, written by Excel | 1,480 rows | 300 M | 332 M | 2 M |
-| Rows with a number, written by LibreOffice | 913 rows | 278 M | 298 M | 2 M |
-| Rows with a short text | 1,123 rows | 310 M | 338 M | 2 M |
-| Empty cells with a border | 5,608 cells | 307 M | 308 M | 2 M |
-| A chain of cells, each needing the one above | 244 formulas | 276 M | 341 M | 40 M |
-| One formula copied down | 238 formulas | 211 M | 268 M | 2 M |
-| Very long formulas | 790 additions | 260 M | 333 M | 57 M |
-| A table searched by 8 people for every total | 99 rows | 333 M | 370 M | 36 M |
-| 40 people, and amounts to read | 802 rows | 324 M | 372 M | 36 M |
+| Sheet | Largest size | First version | Next version | Next version, on the test network | `distribute` |
+|---|---|---|---|---|---|
+| Rows with a number, written by Excel | 1,480 rows | 300 M | 332 M | 313 M | 2 M |
+| Rows with a number, written by LibreOffice | 913 rows | 278 M | 298 M | 304 M | 2 M |
+| Rows with a short text | 1,123 rows | 310 M | 339 M | 332 M | 2 M |
+| Empty cells with a border | 5,608 cells | 307 M | 309 M | 288 M | 2 M |
+| A chain of cells, each needing the one above | 244 formulas | 276 M | 341 M | 334 M | 40 M |
+| One formula copied down | 238 formulas | 211 M | 268 M | 224 M | 2 M |
+| Very long formulas | 790 additions | 260 M | 333 M | 326 M | 57 M |
+| A table searched by 8 people for every total | 99 rows | 333 M | 370 M | 365 M | 36 M |
+| 40 people, and amounts to read | 802 rows | 326 M | 374 M | 366 M | 36 M |
+
+The numbers come from the tests, except for the test network. There, each file was made 2 % smaller, to leave room for the addresses of real accounts, then signed, replaced and paid with real transactions. [The heaviest of these transactions](https://stellar.expert/explorer/testnet/tx/598601ccff1353dfa9d501d08b9491566ee4e4f785af41905fad782fab0ba043).
 
 Paying always costs much less than proposing: only the cells that lead to a payment are kept, and what does not depend on the total was calculated once and for all. So a sheet that was accepted can be paid.
 
-One step above these sizes, and at 2 and 10 times these sizes, the contract refuses by name. The most expensive refusal costs 288 M.
+One step above these sizes, and at 2 and 10 times these sizes, the contract refuses by name. The most expensive refusal costs 289 M.
 
 ## In lumens
 

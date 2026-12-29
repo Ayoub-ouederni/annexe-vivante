@@ -1,4 +1,4 @@
-import { D as Address, E as Operation, T as Account, b as TransactionBuilder, c as Ok, g as RpcServer, k as Keypair, l as KeypairSigner, m as authorizeEntry, t as Spec, v as assembleTransaction, w as SorobanDataBuilder, y as Api } from "./lib-spec.mjs";
+import { D as Address, E as Operation, N as LedgerKey, T as Account, b as TransactionBuilder, c as Ok, g as RpcServer, k as Keypair, l as KeypairSigner, m as authorizeEntry, t as Spec, v as assembleTransaction, w as SorobanDataBuilder, y as Api, z as LedgerKeyAccount } from "./lib-spec.mjs";
 import { readFile } from "node:fs/promises";
 // \0rolldown/runtime.js
 var __defProp = Object.defineProperty;
@@ -104,6 +104,8 @@ var Unreachable = class extends Error {
 var wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
 var Network = class {
 	servers = SERVERS.map((url) => new RpcServer(url));
+	/** The ledger of our last transaction. */
+	seen = 0;
 	/** Asks the main server, then the other one if it does not answer. */
 	async ask(question) {
 		for (let attempt = 0; attempt < 4; attempt++) try {
@@ -115,12 +117,21 @@ var Network = class {
 		}
 		throw new Unreachable();
 	}
-	async latestLedger() {
-		return (await this.ask((server) => server.getLatestLedger())).sequence;
+	/** The same, from a server that knows our last transaction: some are a few seconds late. */
+	async askLatest(question) {
+		for (let second = 0; second < 30; second++) {
+			const answer = await this.ask(question);
+			if (answer.latestLedger >= this.seen) return answer;
+			await wait(1);
+		}
+		throw new Unreachable();
 	}
-	/** The entries of the ledger under these keys, those that exist. */
-	async entries(...keys) {
-		return (await this.ask((server) => server.getLedgerEntries(...keys))).entries;
+	/** An account, ready to send its next transaction. `null` if it does not exist. */
+	async account(address) {
+		const accountId = Keypair.fromPublicKey(address).xdrPublicKey();
+		const key = LedgerKey.account(new LedgerKeyAccount({ accountId }));
+		const [entry] = (await this.askLatest((server) => server.getLedgerEntries(key))).entries;
+		return entry?.val.type === "account" ? new Account(address, `${entry.val.account.seqNum}`) : null;
 	}
 	/**
 	* What some contracts wrote on the ledger after `cursor`, or for as long as the network
@@ -162,7 +173,7 @@ var Network = class {
 		let simulation = await this.simulate(transaction);
 		const wanted = (simulation.result?.auth ?? []).map(signerOf);
 		if (wanted.some((address) => address)) {
-			const until = await this.latestLedger() + SIGNATURE_LEDGERS;
+			const until = simulation.latestLedger + SIGNATURE_LEDGERS;
 			const auth = await Promise.all(simulation.result.auth.map((entry, i) => {
 				if (!wanted[i]) return entry;
 				const signer = others.find((other) => other.address === wanted[i]);
@@ -200,20 +211,20 @@ var Network = class {
 	/** Creates an account with 10,000 test lumens. */
 	async fund(address) {
 		for (let attempt = 0; attempt < 3; attempt++) {
-			if ((await fetch(`${FRIENDBOT}?addr=${address}`).catch(() => null))?.ok) return;
-			await wait(1 + attempt);
-			if (await this.exists(address)) return;
+			await fetch(`${FRIENDBOT}?addr=${address}`).catch(() => null);
+			for (let second = 0; second < 5; second++) {
+				if (await this.exists(address)) return;
+				await wait(1);
+			}
 		}
 		throw new Unreachable();
 	}
 	async exists(address) {
-		return this.ask((server) => server.getAccountEntry(address)).then(() => true, (error) => {
-			if (error instanceof Unreachable) throw error;
-			return false;
-		});
+		return await this.account(address) !== null;
 	}
 	async build(operations, source, footprint) {
-		const account = await this.ask((server) => server.getAccount(source));
+		const account = await this.account(source);
+		if (!account) throw new Rejected("This account does not exist on the test network yet.");
 		const builder = new TransactionBuilder(account, {
 			fee: FEE,
 			networkPassphrase: PASSPHRASE
@@ -223,7 +234,7 @@ var Network = class {
 		return builder.setTimeout(120).build();
 	}
 	async simulate(transaction) {
-		const simulation = await this.ask((server) => server.simulateTransaction(transaction, LEEWAY));
+		const simulation = await this.askLatest((server) => server.simulateTransaction(transaction, LEEWAY));
 		if (Api.isSimulationError(simulation)) throw Rejected.from(simulation.error);
 		if (Api.isSimulationRestore(simulation)) throw new Rejected("This schedule was archived by the network. Anyone can restore it with stellar-cli.");
 		return simulation;
@@ -252,10 +263,13 @@ var Network = class {
 	async confirm(hash) {
 		for (let second = 0; second < 90; second++) {
 			const found = await this.ask((server) => server.getTransaction(hash));
-			if (found.status === Api.GetTransactionStatus.SUCCESS) return {
-				hash,
-				value: found.returnValue
-			};
+			if (found.status === Api.GetTransactionStatus.SUCCESS) {
+				this.seen = Math.max(this.seen, found.ledger);
+				return {
+					hash,
+					value: found.returnValue
+				};
+			}
 			if (found.status === Api.GetTransactionStatus.FAILED) throw new Rejected(`Transaction ${hash} failed.`);
 			await wait(1);
 		}

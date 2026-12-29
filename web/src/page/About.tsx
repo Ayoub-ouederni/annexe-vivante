@@ -30,9 +30,9 @@ export function About() {
         <section>
           <h2>Others worth a look</h2>
           <p>
-            <a href="https://github.com/ChrisTu117/cellar">Cellar</a> and{' '}
-            <a href="https://github.com/PhiBao/cellproof">Cellproof</a> also bring spreadsheets on a ledger,
-            in other ways.
+            <a href="https://github.com/ChrisTu117/cellar">Cellar</a> computes a shared sheet and pays from it
+            on Gno.land. <a href="https://github.com/PhiBao/cellproof">Cellproof</a> computes an Excel
+            workbook again, off chain, to check its stored results.
           </p>
           <p>
             <a href={REPOSITORY}>Source code, tests and limits</a>

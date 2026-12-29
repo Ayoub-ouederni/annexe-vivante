@@ -1,8 +1,32 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { D as Address, E as Operation, O as Asset } from "./lib-spec.mjs";
-import { D as ONE, E as toHex, _ as Network, c as read, l as root, n as dollars, r as expect, s as loadEngine, w as sha256, x as newSigner } from "./lib-terminal.mjs";
+import { D as ONE, E as toHex, _ as Network, c as read, g as EXPLORER, l as root, n as dollars, r as expect, s as loadEngine, w as sha256, x as newSigner } from "./lib-terminal.mjs";
 import { a as withAddresses, i as openSession, n as createSession, o as Token, r as filmPlot, t as FILM } from "./lib-session.mjs";
 import { t as keepAlive } from "./lib-keep.mjs";
+// scripts/readme.ts
+var START = "<!-- deployment: written by npm run deploy -->";
+var END = "<!-- /deployment -->";
+function table({ example, token, faucet, codeHash }) {
+	const contract = (address) => `[\`${address}\`](${EXPLORER}/contract/${address})`;
+	return [
+		"| | |",
+		"|---|---|",
+		`| A schedule that has already lived | ${contract(example.address)} |`,
+		`| ${token.code}, the test asset | ${contract(token.address)} |`,
+		`| The faucet of this asset | ${contract(faucet)} |`,
+		`| Hash of the code, [\`prebuilt/schedule.wasm\`](prebuilt/schedule.wasm) | \`${codeHash}\` |`,
+		"",
+		`Its story, one transaction at a time. The page shows it too, at \`http://localhost:4102/#/${example.address}\`.`,
+		"",
+		...example.transactions.map(({ what, hash }, i) => `${i + 1}. [${what}](${EXPLORER}/tx/${hash})`)
+	].join("\n");
+}
+async function writeReadme(deployment) {
+	const file = new URL("README.md", root);
+	const [before, rest] = (await readFile(file, "utf8")).split(START);
+	const after = rest.split(END)[1];
+	await writeFile(file, `${before}${START}\n${table(deployment)}\n${END}${after}`);
+}
 // scripts/deploy.ts
 var network = new Network();
 var deployer = newSigner();
@@ -103,5 +127,6 @@ expect("forged file", refused.value.kind === "refused" && refused.value.refusal.
 expect("greedy file", waiting.value.kind, "waiting");
 await keepAlive(network, deployment, deployer);
 await writeFile(new URL("prebuilt/deployment.json", root), `${JSON.stringify(deployment, null, 2)}\n`);
-console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json`);
+await writeReadme(deployment);
+console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json and README.md`);
 export {};

@@ -139,6 +139,9 @@ export async function createSession(
 
   report('file');
   const proposed = await deployed.value.propose(keeper, file);
+  if (proposed.value.kind === 'refused') {
+    throw new Error(`The contract refuses this file: ${proposed.value.refusal.reason}.`);
+  }
   transactions.push({ what: 'First version proposed', hash: proposed.hash });
 
   return {
