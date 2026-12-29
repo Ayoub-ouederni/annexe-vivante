@@ -41,6 +41,16 @@ fn the_demonstration_from_the_first_income_to_the_claim() {
     assert_eq!((status.received, status.paid, status.held, status.available), (28_400 * ONE, 28_400 * ONE, 0, 0));
 }
 
+/// The composer has the rest. A computer finds 0.17999999999963623, and that is 0.18.
+#[test]
+fn cents_are_paid_in_full() {
+    let world = World::signed();
+    world.income(16_001 * ONE);
+    world.contract.distribute();
+    let status = world.check_books();
+    assert_eq!((status.payees.get(4).unwrap().held, status.available), (1_800_000, 0));
+}
+
 #[test]
 fn distributing_twice_pays_once() {
     let world = World::signed();

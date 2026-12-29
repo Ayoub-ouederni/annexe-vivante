@@ -1,30 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { a as withAddresses, c as ONE, i as openSession, l as formatAmount, n as createSession, o as Token, r as filmPlot, s as Engine, t as FILM, u as formatChange } from "./shared/session.mjs";
-import { n as EXPLORER, r as Network, s as sha256 } from "./shared/schedule.mjs";
+import { D as ONE, O as formatAmount, _ as Network, d as terminal_exports, g as EXPLORER, k as formatChange, o as loadDeployment, s as loadEngine, w as sha256 } from "./lib-terminal.mjs";
+import { a as withAddresses, i as openSession, n as createSession, o as Token, r as filmPlot, t as FILM } from "./lib-session.mjs";
 // scripts/play.ts
-var root = new URL("../../", import.meta.url);
-var read = async (path) => new Uint8Array(await readFile(new URL(path, root)));
-var color = (code) => (text) => process.stdout.isTTY ? `\x1b[${code}m${text}\x1b[0m` : text;
-var [bold, dim, red, green, yellow] = [
-	1,
-	2,
-	31,
-	32,
-	33
-].map(color);
-var chapter = 0;
-var title = (text) => console.log(`\n${bold(`${++chapter}. ${text}`)}`);
-var say = (text) => console.log(`   ${text}`);
-var link = (hash) => say(dim(`${EXPLORER}/tx/${hash}`));
-function expect(what, found, wanted) {
-	if (`${found}` === `${wanted}`) return;
-	console.error(red(`\n   Not as told. ${what}: ${found} instead of ${wanted}`));
-	process.exit(1);
-}
-var dollars = (amounts) => amounts.map((amount) => Number(amount) / Number(ONE));
+var { bold, dim, dollars, expect, green, link, read, red, say, title, yellow } = terminal_exports;
 var network = new Network();
-var engine = await Engine.load(await read("prebuilt/engine.wasm"));
-var deployment = JSON.parse(new TextDecoder().decode(await read("prebuilt/deployment.json")));
+var engine = await loadEngine();
+var deployment = await loadDeployment();
 console.log(bold("\nLive Schedule") + dim("  the Excel file everyone signed is the contract that pays them"));
 console.log(dim("Stellar test network. The money is a demonstration asset without any value."));
 title("A film, five people, one Excel file");
@@ -71,7 +51,7 @@ async function income(amount, wanted) {
 	const now = await schedule.status();
 	table(before, now);
 	const given = now.payees.map((payee, i) => payee.paid + payee.held - before.payees[i].paid - before.payees[i].held);
-	expect(`shares of ${amount}`, dollars(given), wanted);
+	expect(`shares of ${amount}`, given.map(dollars), wanted);
 	expect("money left in the contract", now.available, 0n);
 }
 title("18,400 arrive from the buyer of the film");

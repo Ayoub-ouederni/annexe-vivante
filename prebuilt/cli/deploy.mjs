@@ -1,11 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { D as Address, E as Operation, O as Asset, k as Keypair, l as KeypairSigner } from "./shared/spec.mjs";
-import { a as withAddresses, c as ONE, i as openSession, n as createSession, o as Token, r as filmPlot, s as Engine, t as FILM } from "./shared/session.mjs";
-import { i as PASSPHRASE, l as toHex, r as Network, s as sha256 } from "./shared/schedule.mjs";
+import { writeFile } from "node:fs/promises";
+import { D as Address, E as Operation, O as Asset } from "./lib-spec.mjs";
+import { D as ONE, E as toHex, _ as Network, c as read, l as root, n as dollars, r as expect, s as loadEngine, w as sha256, x as newSigner } from "./lib-terminal.mjs";
+import { a as withAddresses, i as openSession, n as createSession, o as Token, r as filmPlot, t as FILM } from "./lib-session.mjs";
+import { t as keepAlive } from "./lib-keep.mjs";
 // scripts/deploy.ts
-var root = new URL("../../", import.meta.url);
-var read = async (path) => new Uint8Array(await readFile(new URL(path, root)));
-var newSigner = () => new KeypairSigner(Keypair.random(), PASSPHRASE);
 var network = new Network();
 var deployer = newSigner();
 var issuer = newSigner();
@@ -54,7 +52,7 @@ var deployment = {
 		transactions
 	}
 };
-var engine = await Engine.load(await read("prebuilt/engine.wasm"));
+var engine = await loadEngine();
 var plot = filmPlot(await read("templates/film.xlsx"));
 var saved = await createSession({
 	network,
@@ -68,31 +66,24 @@ session.transactions.forEach((one) => note(one.what, one));
 var others = people.filter((person) => person !== keeper);
 var addresses = people.map((person) => person.address);
 note("First version signed by the four others", await schedule.sign(others, await sha256(session.file), keeper));
-var pay = async (dollars) => {
-	const amount = `${dollars.toLocaleString("en-US")} ${asset.getCode()}`;
-	note(`${amount} arrive`, await token.transfer(buyer, schedule.address, dollars * ONE));
+var pay = async (income) => {
+	const amount = `${income.toLocaleString("en-US")} ${asset.getCode()}`;
+	note(`${amount} arrive`, await token.transfer(buyer, schedule.address, income * ONE));
 	return note(`${amount} shared`, await schedule.distribute(buyer));
 };
 var first = await pay(18400n);
 await pay(10000n);
-var forged = withForgedResult(session.file);
+var forged = engine.edit(session.file, [{
+	sheet: 0,
+	row: 14,
+	column: 3,
+	text: "1864",
+	forged: true
+}]);
 var refused = note("A forged result, refused", await schedule.propose(keeper, forged));
 var greedy = withAddresses(engine, await read("templates/film-45-percent.xlsx"), addresses);
 var waiting = note("A higher share for the producer, not signed", await schedule.propose(keeper, greedy));
-function withForgedResult(file) {
-	return engine.edit(file, [{
-		sheet: 0,
-		row: 14,
-		column: 3,
-		text: "1864",
-		forged: true
-	}]);
-}
 var status = await schedule.status();
-var expect = (what, found, wanted) => {
-	if (`${found}` !== `${wanted}`) throw new Error(`${what}: ${found} instead of ${wanted}`);
-};
-var dollars = (units) => Number(units) / Number(ONE);
 expect("first payments", first.value.map((one) => dollars(one.amount)), [
 	1840,
 	14400,
@@ -110,7 +101,7 @@ expect("due", status.payees.map((one) => dollars(one.due)), [
 expect("held", status.payees[FILM.composer].held, 2232n * ONE);
 expect("forged file", refused.value.kind === "refused" && refused.value.refusal.reason, "value_forged");
 expect("greedy file", waiting.value.kind, "waiting");
-done("Kept alive", await schedule.extend(buyer));
+await keepAlive(network, deployment, deployer);
 await writeFile(new URL("prebuilt/deployment.json", root), `${JSON.stringify(deployment, null, 2)}\n`);
 console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json`);
 export {};

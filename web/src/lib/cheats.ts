@@ -1,8 +1,7 @@
 // Ready-made ways to cheat, for visitors in a hurry. They fit the sheet of the film.
 
-import type { Edit, Engine, Reading } from '../lib/engine';
-import { locate } from '../lib/cells';
-import { loadFile } from './world';
+import { locate } from './cells';
+import type { Edit, Engine, Reading } from './engine';
 
 export interface Cheat {
   name: string;
@@ -89,7 +88,13 @@ export const isFilm = (reading: Reading) =>
     ),
   );
 
-export async function commit(engine: Engine, cheat: Cheat, live: Uint8Array): Promise<Uint8Array | null> {
-  if (cheat.file) return loadFile(cheat.file);
+/** The dishonest version of a file. `load` brings a ready-made one from templates/cheats. */
+export async function commit(
+  engine: Engine,
+  cheat: Cheat,
+  live: Uint8Array,
+  load: (name: string) => Promise<Uint8Array>,
+): Promise<Uint8Array | null> {
+  if (cheat.file) return load(cheat.file);
   return engine.edit(live, cheat.edits!(engine.read(live)));
 }

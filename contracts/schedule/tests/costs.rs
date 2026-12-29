@@ -1,10 +1,13 @@
 //! What the compiled contract costs, against the limits of the network.
 //!
 //! `cargo test -p schedule --test costs -- --nocapture` prints the tables of docs/COSTS.md.
+//! `WORKBOOKS=<folder>` also tries every `.xlsx` file found there.
+//! `SAVE_SHEETS=<folder>` keeps the largest sheets, for scripts/measure.ts.
 
 mod common;
 use common::sheets::{everything, somebody, Shape, SHAPES};
 use common::*;
+use engine::package::Archive;
 use schedule::Verdict;
 use soroban_sdk::{vec, xdr::ToXdr, Address, Env, IntoVal, Val};
 use std::fmt::Write;
@@ -133,6 +136,12 @@ fn push_to_the_limit(shape: &Shape) {
     let name = shape.0;
     let file = |size: usize, first: usize| (shape.1)(size, first).file(first);
     writeln!(table, "\n{name}: {size} at most, then {refusal}").unwrap();
+    if let Ok(folder) = std::env::var("SAVE_SHEETS") {
+        // A little room, because real addresses will replace the ones of nobody.
+        for (version, first) in [("first", 5), ("next", 6)] {
+            std::fs::write(format!("{folder}/{name}.{version}.xlsx"), file(size - size / 50, first)).unwrap();
+        }
+    }
     let first = propose_in_parts(&world, &mut table, "  first version", &file(size, 5));
     let Verdict::Waiting(proposal) = first else { panic!("{name}: {first:?}") };
     for i in 0..40 {
@@ -154,6 +163,98 @@ fn push_to_the_limit(shape: &Shape) {
         assert!(matches!(verdict, Verdict::Refused(_)), "{verdict:?}");
     }
     conclude(table);
+}
+
+/// Asks the compiled contract about a file, and gives the cost of its answer. It must have one.
+fn answered(world: &World, what: &str, file: &[u8]) -> (i64, Verdict) {
+    let verdict = match world.contract.try_check(&world.bytes(file)) {
+        Ok(Ok(verdict)) => verdict,
+        other => panic!("{what}: no answer, {other:?}"),
+    };
+    let spent = world.env.cost_estimate().resources();
+    assert!(spent.instructions < INSTRUCTIONS && spent.mem_bytes < MEMORY, "{what}: {spent:?}");
+    (spent.instructions, verdict)
+}
+
+/// A small deterministic generator, so that a failure can be replayed.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 as usize % limit
+    }
+
+    /// Changes, removes or repeats a piece of a text.
+    fn damage(&mut self, text: &mut std::vec::Vec<u8>) {
+        let at = self.below(text.len());
+        match self.below(3) {
+            0 => text[at] = b"<>/\"'=&;0123456789ABf \0\xff"[self.below(24)],
+            1 => drop(text.drain(at..(at + 1 + self.below(12)).min(text.len()))),
+            _ => {
+                let copy = text[at..(at + 1 + self.below(40)).min(text.len())].to_vec();
+                text.splice(at..at, copy);
+            }
+        }
+    }
+}
+
+/// The budget of the engine must hold for files nobody meant to write, close to every limit.
+#[test]
+fn damaged_files_always_get_an_answer() {
+    const SHEET: &[u8] = b"xl/worksheets/sheet1.xml";
+    let (world, mut dice) = (world(), Dice(0xa11_600d));
+    let mut files = std::vec![(template("film"), 60)];
+    files.extend(SHAPES.iter().map(|shape| ((shape.1)(largest(shape).0, 5).file(5), 6)));
+    let (mut accepted, mut refused, mut most) = (0, 0, 0);
+    for (which, (file, times)) in files.iter().enumerate() {
+        let sheet = Archive::open(file).unwrap().read(SHEET).unwrap().unwrap();
+        for _ in 0..*times {
+            let mut sheet = sheet.clone();
+            dice.damage(&mut sheet);
+            let file = Archive::open(file).unwrap().with_part(SHEET, &sheet);
+            let (cost, verdict) = answered(&world, &format!("file {which}"), &file);
+            most = most.max(cost);
+            *if matches!(verdict, Verdict::Refused(_)) { &mut refused } else { &mut accepted } += 1;
+        }
+    }
+    println!("{accepted} accepted, {refused} refused, {:.0} M at most", most as f64 / 1e6);
+    assert!(accepted > 0 && refused > 0);
+}
+
+#[test]
+fn workbooks_of_other_people_always_get_an_answer() {
+    let Ok(folder) = std::env::var("WORKBOOKS") else { return };
+    let world = world();
+    let mut costs = std::vec::Vec::new();
+    let mut folders = std::vec![std::path::PathBuf::from(folder)];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "xlsx") {
+                let file = std::fs::read(&path).unwrap();
+                // Larger files cannot reach the contract.
+                if file.len() > 480_000 {
+                    continue;
+                }
+                let (cost, verdict) = answered(&world, &path.display().to_string(), &file);
+                let reason = match verdict {
+                    Verdict::Refused(refusal) => shown(&refusal),
+                    _ => "accepted".into(),
+                };
+                costs.push((cost, path, reason));
+            }
+        }
+    }
+    costs.sort();
+    for (cost, path, reason) in costs.iter().rev().take(12) {
+        println!("{:>6.1} M  {}  {reason}", *cost as f64 / 1e6, path.file_name().unwrap().display());
+    }
+    println!("{} files, all answered", costs.len());
 }
 
 macro_rules! limits {

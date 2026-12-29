@@ -7,11 +7,11 @@ import { toHex } from '../lib/bytes';
 import type { Comparison, Reading, Refusal } from '../lib/engine';
 import { EXPLORER, type Signer } from '../lib/network';
 import { explainCode, type Payee, type Schedule } from '../lib/schedule';
+import { CHEATS, isFilm } from '../lib/cheats';
+import { reasonText, totalOf } from '../lib/reasons';
 import type { Case, Trouble, Waiting } from './case';
-import { CHEATS, isFilm } from './cheats';
 import type { Actions, Draft, Hands, Payday } from './Desk';
 import { listNames, shortName } from './people';
-import { reasonText, totalOf } from './reasons';
 import { Strip } from './Strip';
 import type { Forecast } from './verdict';
 

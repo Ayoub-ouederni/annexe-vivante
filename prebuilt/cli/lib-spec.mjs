@@ -32398,7 +32398,7 @@ var RpcServer = class {
 	*/
 	async queryContract(contractId, method, args = {}, networkPassphrase) {
 		const passphrase = networkPassphrase ?? (await this.getNetwork()).passphrase;
-		const { Client } = await import("./client.mjs");
+		const { Client } = await import("./lib-client.mjs");
 		const client = await Client.from({
 			contractId,
 			rpcUrl: this.serverURL.toString(),
@@ -32449,7 +32449,7 @@ var RpcServer = class {
 	*/
 	async getContractMethods(contractId, networkPassphrase) {
 		const passphrase = networkPassphrase ?? (await this.getNetwork()).passphrase;
-		const { Client } = await import("./client.mjs");
+		const { Client } = await import("./lib-client.mjs");
 		const funcs = (await Client.from({
 			contractId,
 			rpcUrl: this.serverURL.toString(),
@@ -34710,4 +34710,4 @@ var Spec = class Spec {
 		return res;
 	}
 };
-export { SorobanTransactionData as A, Contract as C, Address as D, Operation as E, base64ToUint8Array as F, hexToUint8Array as I, SorobanCredentials as M, ScVal as N, Asset as O, ContractExecutableExternalRef as P, scValToNative as S, Account as T, clientMethodNames as _, pendingSigners as a, TransactionBuilder as b, Ok as c, toSignAuthEntry as d, toSignTransaction as f, RpcServer as g, getAddressCredentials as h, implementsToString as i, SorobanAuthorizationEntry as j, Keypair as k, KeypairSigner as l, authorizeEntry as m, contractErrorPattern as n, withExponentialBackoff as o, walletSigningKey as p, getAccount as r, Err as s, Spec as t, signerAddress as u, assembleTransaction as v, SorobanDataBuilder as w, nativeToScVal as x, Api as y };
+export { SorobanTransactionData as A, hexToUint8Array as B, Contract as C, Address as D, Operation as E, LedgerKeyContractData as F, ContractDataDurability as I, ScVal as L, SorobanCredentials as M, LedgerKey as N, Asset as O, LedgerKeyContractCode as P, ContractExecutableExternalRef as R, scValToNative as S, Account as T, clientMethodNames as _, pendingSigners as a, TransactionBuilder as b, Ok as c, toSignAuthEntry as d, toSignTransaction as f, RpcServer as g, getAddressCredentials as h, implementsToString as i, SorobanAuthorizationEntry as j, Keypair as k, KeypairSigner as l, authorizeEntry as m, contractErrorPattern as n, withExponentialBackoff as o, walletSigningKey as p, getAccount as r, Err as s, Spec as t, signerAddress as u, assembleTransaction as v, SorobanDataBuilder as w, nativeToScVal as x, Api as y, base64ToUint8Array as z };

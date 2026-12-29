@@ -11,8 +11,11 @@
   "scripts": {
     "start": "node scripts/serve.mjs",
     "play": "node prebuilt/cli/play.mjs",
+    "play:usdc": "node prebuilt/cli/usdc.mjs",
+    "attack": "node prebuilt/cli/attack.mjs",
     "deploy": "node prebuilt/cli/deploy.mjs",
     "extend": "node prebuilt/cli/extend.mjs",
+    "measure": "node prebuilt/cli/measure.mjs",
     "dev": "vite",
     "build": "npm run build:rust && npm run build:page",
     "build:rust": "sh scripts/build-contract.sh && sh scripts/build-engine.sh && node scripts/write-spec.mjs",

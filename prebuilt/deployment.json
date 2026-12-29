@@ -1,54 +1,54 @@
 {
-  "createdAt": "2026-12-29T15:12:32.452Z",
-  "codeHash": "0e1bb0162efe975dca7e7ff701e44f0c3f340e002e09e6319fb7e7e137ebc241",
+  "createdAt": "2026-12-29T16:14:47.229Z",
+  "codeHash": "c6582cc364fbcc2d4414aa97792863df8386b5fb916b55ed1ef83c39849058d4",
   "token": {
     "code": "DEMOUSD",
-    "issuer": "GDEKQNJFMWZO65M53ZQLJ5MPMPUXZJECYWT57AHUGX6D3DFKKQYHMLRN",
-    "address": "CBZNWYITICU5FCJCMQHOMRN4A7ZMQGNU7EY7HEEKMJEQKZRQYQQX4FGH"
+    "issuer": "GBXLZP27ILWUMQLYHXZESEELXUCO74NIJKL6JGFV7NB24QLSWUXBTKKG",
+    "address": "CCSFUT7O26IX36CXHBR6GUVK36KVA76UQFW7HTXKW6H3B2QORAW6GWRG"
   },
-  "faucet": "CCAYH44VZQ2GN6BIBATMLF64PKHPVB4XCNZGUGS7UIO3CHSWS3L3OJZM",
+  "faucet": "CD3OJXULHSGDSI5WGZRHBB3TH4YEEJRLLV745C3FA2DZSEAUV3YAVFON",
   "example": {
-    "address": "CBIAJJQFGFQHJNBVMFJ6YSNEXWQ5CVUQZHN6KIEXGPNBBUHKIQLLPJOR",
+    "address": "CCKQBZQ6XMWKZ4QHLEVMVMWJDAAFA2PPLUFOT2JSX7LPLYTVSII37BJF",
     "transactions": [
       {
-        "what": "Accounts created",
-        "hash": "78d6f55e11b3614c06c2c36e6806435541dd1d95724155a2ed391e9a24dbe1a9"
+        "what": "Test accounts created",
+        "hash": "cdc1a242a384d1c93f0623f9d13f5c89b5cfe6c3c08d3021c7fd2a9f4bdc18ff"
       },
       {
         "what": "Contract created",
-        "hash": "91f71a86b9e4df9f3992080b19b964ec373fff14140c1114abc2393d3fa2dc06"
+        "hash": "ac302c2fbfd49a52daadb20e294cb7903def25fe2b726e6479d2feefcc2dc48d"
       },
       {
-        "what": "First version proposed by the producer",
-        "hash": "30f916494dc0cb5ab2b4431d80195ea57eb724713a7a6de6180e69515924a379"
+        "what": "First version proposed",
+        "hash": "10c206bee8c12a56adfd8319a925439c6f71aa83087b0569b213b6be5922939c"
       },
       {
         "what": "First version signed by the four others",
-        "hash": "520649ef1d5ffa3a50aa0b82c0db7ae09e414e34a6892eff2fd7896204418dc2"
+        "hash": "057067eaaeb45fc25b23eb4575fd45821377865c7fc72da782e3920b62349fb4"
       },
       {
         "what": "18,400 DEMOUSD arrive",
-        "hash": "f3767026bb02305b88a136a6307ba994286757bc640dfed6ddee83dc2032b98a"
+        "hash": "66ec36d9c4515682cf6163c3e56cd6cb917ce63e0a4c4dc7d055f4b57dc4a045"
       },
       {
         "what": "18,400 DEMOUSD shared",
-        "hash": "46d99e811721a9c58cc430be35cf3721a9fd4f08183babde71a28fc580814858"
+        "hash": "44a1c65a56ca942405f09ea3823914f5de1ad854f30f6a7ff8d4568780dfde4a"
       },
       {
         "what": "10,000 DEMOUSD arrive",
-        "hash": "f22768b0b088ce37495dbca5fad023fa5b529cb1c8b18785d279966551a8f509"
+        "hash": "0c988126dacfdf955c7cfa7e1e9d435a72311141d429e1e8511e4a307ef7c39b"
       },
       {
         "what": "10,000 DEMOUSD shared",
-        "hash": "f020f53cdd1c3e20b58d74fcc08e82a4d6fbbb693c697ff4bf5074b4669f16ea"
+        "hash": "a263a127a7d332dcd2f4ed97205658aae0e321d10088d6b7e16dddf10c227123"
       },
       {
         "what": "A forged result, refused",
-        "hash": "d851056a3fa596764e4b4775a00213b713049dc05bac6d9f14226d6e6841ee39"
+        "hash": "8ce0d1fbf06046a50a2445d89ebf5469f7f813c74d66daa3abf547a74e825deb"
       },
       {
         "what": "A higher share for the producer, not signed",
-        "hash": "22785724e67401498ad81b6fa27cc2e08fbca968a20fe43676fb46edaf6379a7"
+        "hash": "25b00882f13e3711c441cde3f5301e09c45cedbae89e4d6fd5e2cd37eab26ba4"
       }
     ]
   }

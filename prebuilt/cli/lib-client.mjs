@@ -1,4 +1,4 @@
-import { A as SorobanTransactionData, C as Contract, D as Address, E as Operation, F as base64ToUint8Array, I as hexToUint8Array, M as SorobanCredentials, N as ScVal, P as ContractExecutableExternalRef, _ as clientMethodNames, a as pendingSigners, b as TransactionBuilder, d as toSignAuthEntry, f as toSignTransaction, g as RpcServer, h as getAddressCredentials, i as implementsToString, j as SorobanAuthorizationEntry, m as authorizeEntry, n as contractErrorPattern, o as withExponentialBackoff, p as walletSigningKey, r as getAccount, s as Err, t as Spec, u as signerAddress, v as assembleTransaction, w as SorobanDataBuilder, y as Api } from "./spec.mjs";
+import { A as SorobanTransactionData, B as hexToUint8Array, C as Contract, D as Address, E as Operation, L as ScVal, M as SorobanCredentials, R as ContractExecutableExternalRef, _ as clientMethodNames, a as pendingSigners, b as TransactionBuilder, d as toSignAuthEntry, f as toSignTransaction, g as RpcServer, h as getAddressCredentials, i as implementsToString, j as SorobanAuthorizationEntry, m as authorizeEntry, n as contractErrorPattern, o as withExponentialBackoff, p as walletSigningKey, r as getAccount, s as Err, t as Spec, u as signerAddress, v as assembleTransaction, w as SorobanDataBuilder, y as Api, z as base64ToUint8Array } from "./lib-spec.mjs";
 // node_modules/@stellar/stellar-sdk/lib/esm/contract/errors.js
 var ExpiredStateError = class extends Error {};
 var RestoreFailureError = class extends Error {};
@@ -823,7 +823,7 @@ var Client = class Client {
 		});
 		const executable = (await server.getContractInstance(contractId)).executable;
 		if (executable.type === "contractExecutableStellarAsset") {
-			const { SAC_SPEC } = await import("./sac-spec.mjs");
+			const { SAC_SPEC } = await import("./lib-sac-spec.mjs");
 			return new Client(new Spec(SAC_SPEC), options);
 		}
 		const wasmHash = executable.type === "contractExecutableExternalRef" ? await server.getExternalRefWasmHash(executable.externalRef) : executable.wasmHash.value;

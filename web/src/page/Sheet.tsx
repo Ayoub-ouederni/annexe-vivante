@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { formatNumber } from '../lib/amounts';
 import { cellName, columnName, locate, type Position } from '../lib/cells';
 import type { Cell, Change, Grid, Reading, Refusal } from '../lib/engine';
-import { pencilNote } from './reasons';
+import { pencilNote } from '../lib/reasons';
 
 const MOST_ROWS = 400;
 /** Empty rows in a row, above which they are not all drawn. */

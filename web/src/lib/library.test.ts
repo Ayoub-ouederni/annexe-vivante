@@ -44,7 +44,8 @@ test('cells have the names of a spreadsheet', () => {
 });
 
 test('errors of the contract have words', () => {
-  expect(explainCode(11)).toBe('Only the person who proposed a version may cancel it.');
+  expect(explainCode(10)).toBe('Only the person who proposed a version may cancel it.');
+  expect(explainCode(9)).toBe('Already signed');
   expect(explainCode(99)).toBe('Error 99');
 });
 

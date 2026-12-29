@@ -3,15 +3,14 @@
 //
 // The keys are made here, hold nothing of value and never leave this machine.
 
-import { Asset, contract, Keypair, Operation } from '@stellar/stellar-sdk';
-import { ONE } from './amounts';
+import { contract, Keypair, Operation } from '@stellar/stellar-sdk';
 import { fromBase64, fromHex, toBase64 } from './bytes';
 import { locate } from './cells';
 import type { Deployment } from './deployment';
 import type { Engine } from './engine';
 import { PASSPHRASE, type Network, type Signer } from './network';
 import { Schedule } from './schedule';
-import { drip } from './token';
+import { demonstration, type Currency } from './token';
 
 /** What a session is made from. Lines are counted from 0 in the table of the file. */
 export interface Plot {
@@ -66,8 +65,6 @@ export interface SavedSession {
 
 export type Step = 'accounts' | 'contract' | 'file';
 
-/** What the buyer has to spend. */
-const POCKET = 500_000n * ONE;
 /** A transaction holds 20 signatures at most. */
 const ACCOUNTS_AT_ONCE = 15;
 
@@ -86,11 +83,11 @@ export function withAddresses(engine: Engine, file: Uint8Array, addresses: strin
 
 /** Creates everything and proposes the first version. It then waits for the other signatures. */
 export async function createSession(
-  world: { network: Network; engine: Engine; deployment: Deployment },
+  world: { network: Network; engine: Engine; deployment: Deployment; currency?: Currency },
   plot: Plot,
   report: (step: Step) => void = () => {},
 ): Promise<SavedSession> {
-  const { network, engine, deployment } = world;
+  const { network, engine, deployment, currency = demonstration(deployment) } = world;
   const lines = engine.read(plot.file).schedule?.payees;
   if (!lines) throw new Error('This file is not a schedule.');
   // The same address on two lines is the same person.
@@ -109,12 +106,13 @@ export async function createSession(
     people.map((secret) => signer(secret).address),
   );
   if (!file) throw new Error('This file cannot be edited here.');
+  const { refused } = engine.read(file);
+  if (refused) throw new Error(`This file cannot be used here: ${refused.reason}.`);
   const transactions: Transaction[] = [];
 
   report('accounts');
   await network.fund(keeper.address);
-  const asset = new Asset(deployment.token.code, deployment.token.issuer);
-  const openTo = ({ address }: Signer) => Operation.changeTrust({ asset, source: address });
+  const openTo = ({ address }: Signer) => Operation.changeTrust({ asset: currency.asset, source: address });
   for (let at = 0; at < others.length; at += ACCOUNTS_AT_ONCE) {
     const group = others.slice(at, at + ACCOUNTS_AT_ONCE);
     const ready = group.filter(({ address }) => address !== notReady?.address);
@@ -132,10 +130,10 @@ export async function createSession(
     Schedule.deploy(network, keeper, {
       codeHash: fromHex(deployment.codeHash),
       owner: keeper.address,
-      token: deployment.token.address,
+      token: currency.address,
       title: plot.title,
     }),
-    drip(network, deployment.faucet, buyer, POCKET),
+    currency.fill(network, buyer),
   ]);
   transactions.push({ what: 'Contract created', hash: deployed.hash });
 

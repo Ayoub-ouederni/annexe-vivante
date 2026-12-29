@@ -1,16 +1,16 @@
 // From one's own .xlsx file to a contract.
 
 import { useMemo, useState } from 'preact/hooks';
-import { TEST_USDC } from '../lib/deployment';
 import { fromHex } from '../lib/bytes';
 import { locate, type Position } from '../lib/cells';
 import { Rejected, type Signer } from '../lib/network';
 import { explainCode, Schedule } from '../lib/schedule';
 import { createSession, type Step } from '../lib/session';
+import { testDollars } from '../lib/token';
+import { reasonText } from '../lib/reasons';
 import { barKey, FormulaBar } from './FormulaBar';
 import { shortName } from './people';
 import { Progress } from './Progress';
-import { reasonText } from './reasons';
 import { saveSession } from './sessions';
 import { Sheet } from './Sheet';
 import { Unreadable } from './Unreadable';
@@ -76,7 +76,7 @@ export function Create({ world, wallet, onWallet }: Props) {
       const options = {
         codeHash: fromHex(deployment.codeHash),
         owner: signer.address,
-        token: currency === 'usdc' ? TEST_USDC : deployment.token.address,
+        token: currency === 'usdc' ? testDollars.address : deployment.token.address,
         title,
       };
       const made = JSON.stringify(options);

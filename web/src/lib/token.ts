@@ -1,6 +1,8 @@
 // Any Stellar asset, through the contract that comes with it.
 
-import { Address, nativeToScVal, Operation, scValToNative, type xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, nativeToScVal, Operation, scValToNative, type xdr } from '@stellar/stellar-sdk';
+import { ONE } from './amounts';
+import type { Deployment } from './deployment';
 import type { Network, Receipt, Signer } from './network';
 
 const address = (text: string) => Address.fromString(text).toScVal();
@@ -39,8 +41,44 @@ export class Token {
   }
 }
 
-/** Takes some of the demonstration asset. See contracts/faucet. */
-export function drip(network: Network, faucet: string, to: Signer, units: bigint): Promise<Receipt> {
-  const args = [address(to.address), amount(units)];
-  return network.invoke(Operation.invokeContractFunction({ contract: faucet, function: 'drip', args }), to);
+/** What a schedule can pay with, and how somebody gets some of it for a try. */
+export interface Currency {
+  asset: Asset;
+  address: string;
+  /** Fills the pocket of the buyer. */
+  fill(network: Network, buyer: Signer): Promise<Receipt>;
 }
+
+/** The asset of the demonstration, without any value. See contracts/faucet. */
+export const demonstration = ({ token, faucet }: Deployment): Currency => ({
+  asset: new Asset(token.code, token.issuer),
+  address: token.address,
+  fill: (network, buyer) => {
+    const args = [address(buyer.address), amount(500_000n * ONE)];
+    return network.invoke(
+      Operation.invokeContractFunction({ contract: faucet, function: 'drip', args }),
+      buyer,
+    );
+  },
+});
+
+const USDC = new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+
+/** Circle's own test dollars, bought with test lumens on the exchange of the test network. */
+export const testDollars: Currency = {
+  asset: USDC,
+  address: 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
+  fill: (network, buyer) =>
+    network.send(
+      [
+        Operation.pathPaymentStrictReceive({
+          sendAsset: Asset.native(),
+          sendMax: '45',
+          destination: buyer.address,
+          destAsset: USDC,
+          destAmount: '18.40',
+        }),
+      ],
+      buyer,
+    ),
+};

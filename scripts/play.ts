@@ -1,39 +1,18 @@
 // The whole story in a terminal, on the test network, with a link for every step.
 // It checks each amount: if something is not as told, it stops and says so.
 
-import { readFile } from 'node:fs/promises';
 import { formatAmount, formatChange, ONE } from '../web/src/lib/amounts';
 import { sha256 } from '../web/src/lib/bytes';
-import type { Deployment } from '../web/src/lib/deployment';
-import { Engine } from '../web/src/lib/engine';
 import { EXPLORER, Network } from '../web/src/lib/network';
 import type { Status, Verdict } from '../web/src/lib/schedule';
 import { createSession, FILM, filmPlot, openSession, withAddresses } from '../web/src/lib/session';
 import { Token } from '../web/src/lib/token';
+import * as terminal from './terminal';
 
-const root = new URL('../../', import.meta.url);
-const read = async (path: string) => new Uint8Array(await readFile(new URL(path, root)));
-
-const color = (code: number) => (text: string) =>
-  process.stdout.isTTY ? `\x1b[${code}m${text}\x1b[0m` : text;
-const [bold, dim, red, green, yellow] = [1, 2, 31, 32, 33].map(color);
-
-let chapter = 0;
-const title = (text: string) => console.log(`\n${bold(`${++chapter}. ${text}`)}`);
-const say = (text: string) => console.log(`   ${text}`);
-const link = (hash: string) => say(dim(`${EXPLORER}/tx/${hash}`));
-
-function expect(what: string, found: unknown, wanted: unknown) {
-  if (`${found}` === `${wanted}`) return;
-  console.error(red(`\n   Not as told. ${what}: ${found} instead of ${wanted}`));
-  process.exit(1);
-}
-
-const dollars = (amounts: bigint[]) => amounts.map((amount) => Number(amount) / Number(ONE));
-
+const { bold, dim, dollars, expect, green, link, read, red, say, title, yellow } = terminal;
 const network = new Network();
-const engine = await Engine.load(await read('prebuilt/engine.wasm'));
-const deployment: Deployment = JSON.parse(new TextDecoder().decode(await read('prebuilt/deployment.json')));
+const engine = await terminal.loadEngine();
+const deployment = await terminal.loadDeployment();
 
 console.log(bold('\nLive Schedule') + dim('  the Excel file everyone signed is the contract that pays them'));
 console.log(dim('Stellar test network. The money is a demonstration asset without any value.'));
@@ -86,7 +65,7 @@ async function income(amount: bigint, wanted: number[]) {
   const given = now.payees.map(
     (payee, i) => payee.paid + payee.held - before.payees[i].paid - before.payees[i].held,
   );
-  expect(`shares of ${amount}`, dollars(given), wanted);
+  expect(`shares of ${amount}`, given.map(dollars), wanted);
   expect('money left in the contract', now.available, 0n);
 }
 

@@ -48,5 +48,5 @@ Excel, LibreOffice and Google Sheets do not always agree. Where they give differ
 
 ## Money and rounding
 
-- Amounts are read as the 15 significant digits a spreadsheet shows, then cut down (never up) to the 7 decimals of a Stellar asset.
+- Amounts are read as the 15 significant digits a spreadsheet shows, then cut down to the 7 decimals of a Stellar asset. The eighth decimal is rounded first, so that a rest of 0.43 that a computer stores as 0.429999999999999 is paid as 0.43.
 - What the schedule does not give to anyone stays in the contract and is shown as `available`.

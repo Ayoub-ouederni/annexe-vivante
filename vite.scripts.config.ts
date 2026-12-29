@@ -10,8 +10,8 @@ export default defineConfig({
     target: 'node20',
     minify: false,
     rolldownOptions: {
-      input: { deploy: 'scripts/deploy.ts', play: 'scripts/play.ts', extend: 'scripts/extend.ts' },
-      output: { entryFileNames: '[name].mjs', chunkFileNames: 'shared/[name].mjs' },
+      input: ['deploy', 'play', 'attack', 'extend', 'measure', 'usdc'].map((name) => `scripts/${name}.ts`),
+      output: { entryFileNames: '[name].mjs', chunkFileNames: 'lib-[name].mjs' },
     },
   },
 });

@@ -1,97 +1,5 @@
-import { D as Address, E as Operation, O as Asset, S as scValToNative, k as Keypair, l as KeypairSigner, x as nativeToScVal } from "./spec.mjs";
-import { a as fromBase64, c as toBase64, i as PASSPHRASE, o as fromHex, t as Schedule } from "./schedule.mjs";
-// web/src/lib/amounts.ts
-var DECIMALS = 7;
-var ONE = 10n ** BigInt(DECIMALS);
-/** `18400` units of a dollar as `18,400`, and `0.5` as `0.50`. Never rounded. */
-function formatAmount(units) {
-	const size = units < 0n ? -units : units;
-	const whole = (size / ONE).toString().replace(/\B(?=(\d{3})+$)/g, ",");
-	const cents = (size % ONE).toString().padStart(DECIMALS, "0").replace(/0+$/, "");
-	return `${units < 0n ? "−" : ""}${whole}${cents && `.${cents.padEnd(2, "0")}`}`;
-}
-/** With its sign, for what someone wins or loses. */
-function formatChange(units) {
-	return units > 0n ? `+${formatAmount(units)}` : formatAmount(units);
-}
-// web/src/lib/engine.ts
-var Engine = class Engine {
-	exports;
-	constructor(exports) {
-		this.exports = exports;
-	}
-	static async load(wasm) {
-		const { instance } = await WebAssembly.instantiate(wasm, {});
-		return new Engine(instance.exports);
-	}
-	/** What the contract would read in a file, for the money it has received. */
-	read(file, received = 0n) {
-		return this.ask("read", file, `${received}`);
-	}
-	/** What each person must have received for some total. */
-	dues(file, total) {
-		const shares = this.ask("dues", file, `${total}`);
-		return shares && shares.map((share) => ({
-			...share,
-			due: BigInt(share.due)
-		}));
-	}
-	/** What a new version changes. `null` if one of the files is refused. */
-	compare(before, after, total) {
-		const found = this.ask("compare", before, after, `${total}`);
-		if (!found) return null;
-		const effects = found.effects.map((effect) => ({
-			name: effect.name,
-			address: effect.address,
-			before: BigInt(effect.before),
-			after: BigInt(effect.after)
-		}));
-		return {
-			...found,
-			effects
-		};
-	}
-	/** Every step from the total to the amount of one line of the table. */
-	explain(file, line, total) {
-		return this.ask("explain", file, line, `${total}`);
-	}
-	/** The file with some cells changed and everything calculated again. `null` if it cannot be edited here. */
-	edit(file, edits) {
-		const clean = (text) => text.replace(/[\t\n\r]+/g, " ");
-		const lines = edits.map((edit) => [
-			edit.sheet,
-			edit.row,
-			edit.column,
-			edit.forged ? "forged" : "typed",
-			clean(edit.text)
-		].join("	"));
-		return this.call("edit", file, lines.join("\n"));
-	}
-	ask(name, ...values) {
-		const answer = this.call(name, ...values);
-		return answer && JSON.parse(new TextDecoder().decode(answer));
-	}
-	/** Copies the arguments into the engine, and the answer out of it. */
-	call(name, ...values) {
-		const { memory, reset, room } = this.exports;
-		reset();
-		const flat = [];
-		for (const value of values) {
-			if (typeof value === "number") {
-				flat.push(value);
-				continue;
-			}
-			const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-			const start = room(bytes.length);
-			new Uint8Array(memory.buffer, start, bytes.length).set(bytes);
-			flat.push(start, bytes.length);
-		}
-		const run = this.exports[name];
-		const answer = BigInt.asUintN(64, run(...flat));
-		if (answer === 0n) return null;
-		return new Uint8Array(memory.buffer, Number(answer >> 32n), Number(answer & 4294967295n)).slice();
-	}
-};
+import { D as Address, E as Operation, O as Asset, S as scValToNative, k as Keypair, l as KeypairSigner, x as nativeToScVal } from "./lib-spec.mjs";
+import { C as fromHex, D as ONE, S as fromBase64, T as toBase64, p as Schedule, v as PASSPHRASE } from "./lib-terminal.mjs";
 // web/src/lib/cells.ts
 /** Where a cell is, from the name of its sheet and its own. */
 function locate(grid, { sheet, cell }) {
@@ -138,15 +46,32 @@ var Token = class {
 		return this.network.invoke(this.call("set_admin", address(to)), by);
 	}
 };
-/** Takes some of the demonstration asset. See contracts/faucet. */
-function drip(network, faucet, to, units) {
-	const args = [address(to.address), amount(units)];
-	return network.invoke(Operation.invokeContractFunction({
-		contract: faucet,
-		function: "drip",
-		args
-	}), to);
-}
+/** The asset of the demonstration, without any value. See contracts/faucet. */
+var demonstration = ({ token, faucet }) => ({
+	asset: new Asset(token.code, token.issuer),
+	address: token.address,
+	fill: (network, buyer) => {
+		const args = [address(buyer.address), amount(500000n * ONE)];
+		return network.invoke(Operation.invokeContractFunction({
+			contract: faucet,
+			function: "drip",
+			args
+		}), buyer);
+	}
+});
+var USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+/** Circle's own test dollars, bought with test lumens on the exchange of the test network. */
+var testDollars = {
+	asset: USDC,
+	address: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+	fill: (network, buyer) => network.send([Operation.pathPaymentStrictReceive({
+		sendAsset: Asset.native(),
+		sendMax: "45",
+		destination: buyer.address,
+		destAsset: USDC,
+		destAmount: "18.40"
+	})], buyer)
+};
 // web/src/lib/session.ts
 /** The people of templates/film.xlsx, in the order of its table. */
 var FILM = {
@@ -162,8 +87,6 @@ var filmPlot = (file) => ({
 	keeper: FILM.producer,
 	notReady: FILM.composer
 });
-/** What the buyer has to spend. */
-var POCKET = 500000n * ONE;
 /** A transaction holds 20 signatures at most. */
 var ACCOUNTS_AT_ONCE = 15;
 var signer = (secret) => new KeypairSigner(Keypair.fromSecret(secret), PASSPHRASE);
@@ -179,7 +102,7 @@ function withAddresses(engine, file, addresses) {
 }
 /** Creates everything and proposes the first version. It then waits for the other signatures. */
 async function createSession(world, plot, report = () => {}) {
-	const { network, engine, deployment } = world;
+	const { network, engine, deployment, currency = demonstration(deployment) } = world;
 	const lines = engine.read(plot.file).schedule?.payees;
 	if (!lines) throw new Error("This file is not a schedule.");
 	const secrets = new Map(lines.map(({ address }) => [address, Keypair.random().secret()]));
@@ -191,12 +114,13 @@ async function createSession(world, plot, report = () => {}) {
 	const others = [buyer, ...[...secrets.values()].map(signer)].filter(({ address }) => address !== keeper.address);
 	const file = withAddresses(engine, plot.file, people.map((secret) => signer(secret).address));
 	if (!file) throw new Error("This file cannot be edited here.");
+	const { refused } = engine.read(file);
+	if (refused) throw new Error(`This file cannot be used here: ${refused.reason}.`);
 	const transactions = [];
 	report("accounts");
 	await network.fund(keeper.address);
-	const asset = new Asset(deployment.token.code, deployment.token.issuer);
 	const openTo = ({ address }) => Operation.changeTrust({
-		asset,
+		asset: currency.asset,
 		source: address
 	});
 	for (let at = 0; at < others.length; at += ACCOUNTS_AT_ONCE) {
@@ -220,9 +144,9 @@ async function createSession(world, plot, report = () => {}) {
 	const [deployed] = await Promise.all([Schedule.deploy(network, keeper, {
 		codeHash: fromHex(deployment.codeHash),
 		owner: keeper.address,
-		token: deployment.token.address,
+		token: currency.address,
 		title: plot.title
-	}), drip(network, deployment.faucet, buyer, POCKET)]);
+	}), currency.fill(network, buyer)]);
 	transactions.push({
 		what: "Contract created",
 		hash: deployed.hash
@@ -257,4 +181,4 @@ function openSession(network, saved) {
 		transactions: saved.transactions
 	};
 }
-export { withAddresses as a, ONE as c, openSession as i, formatAmount as l, createSession as n, Token as o, filmPlot as r, Engine as s, FILM as t, formatChange as u };
+export { withAddresses as a, locate as c, openSession as i, createSession as n, Token as o, filmPlot as r, testDollars as s, FILM as t };

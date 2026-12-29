@@ -55,7 +55,7 @@ The owner can propose versions, starting with the first one. They have no other 
 1. Each payee has a fingerprint of the whole calculation behind their amount, down to the total cell. Same fingerprint, same pay for every possible total, wherever the cells were moved. A calculation that does not use the total counts by its result: writing `=4*3600` instead of `14400` changes nobody's fingerprint.
 2. A person must sign if their fingerprint changes, appears or disappears. This may ask for one signature too many, never for one too few.
 3. The list of changed cells is there for people to read. It follows the rows that were added or removed. It does not decide who signs.
-4. A version is proposed against the active one. If another becomes active first, it is stale. It also expires after 30 days. Each person has one waiting proposal at most.
+4. A version is proposed against the active one. When another one becomes active, those that still wait are dropped. A proposal also expires after 30 days. Each person has one waiting proposal at most.
 5. A file that could not share the money already received is refused.
 
 ## What is written on the ledger

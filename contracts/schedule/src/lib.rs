@@ -90,7 +90,9 @@ impl ScheduleContract {
     pub fn sign(env: Env, people: Vec<Address>, file_hash: BytesN<32>) -> Result<Verdict, Error> {
         let store = Store::new(&env);
         let mut proposal = store.proposal(&file_hash).ok_or(Error::NoSuchProposal)?;
-        check_current(&env, &proposal)?;
+        if is_expired(&env, &proposal) {
+            return Err(Error::ProposalExpired);
+        }
         for person in people {
             if !proposal.review.must_sign.contains(&person) {
                 return Err(Error::NothingToSign);
@@ -240,7 +242,7 @@ fn propose_file(env: &Env, from: Address, file: Bytes, file_hash: BytesN<32>) ->
     if active.is_some_and(|version| version.review.file_hash == file_hash) {
         return Err(Error::AlreadyActive);
     }
-    if store.proposal(&file_hash).is_some_and(|proposal| check_current(env, &proposal).is_ok()) {
+    if store.proposal(&file_hash).is_some_and(|proposal| !is_expired(env, &proposal)) {
         return Err(Error::AlreadyProposed);
     }
     let reviewed = match review::review(env, &file, file_hash.clone()) {
@@ -281,14 +283,8 @@ fn new_proposal(env: &Env, proposer: Address, review: Review) -> Proposal {
     }
 }
 
-fn check_current(env: &Env, proposal: &Proposal) -> Result<(), Error> {
-    if proposal.replaces != Store::new(env).totals().version {
-        return Err(Error::ProposalStale);
-    }
-    if env.ledger().timestamp() > proposal.expires_at {
-        return Err(Error::ProposalExpired);
-    }
-    Ok(())
+fn is_expired(env: &Env, proposal: &Proposal) -> bool {
+    env.ledger().timestamp() > proposal.expires_at
 }
 
 /// Keeps a proposal waiting, or makes it the active version if nobody is left to sign.

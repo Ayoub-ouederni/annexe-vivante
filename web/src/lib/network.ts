@@ -5,14 +5,16 @@ import {
   Address,
   authorizeEntry,
   BASE_FEE,
+  contract,
+  Keypair,
   Networks,
   Operation,
   rpc,
+  SorobanDataBuilder,
   TransactionBuilder,
   xdr,
   type Transaction,
 } from '@stellar/stellar-sdk';
-import type { contract } from '@stellar/stellar-sdk';
 import { fromBase64, toHex } from './bytes';
 
 export type Signer = contract.Signer;
@@ -20,17 +22,23 @@ type HostFunctionCall = { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizatio
 
 export const PASSPHRASE = Networks.TESTNET;
 export const EXPLORER = 'https://stellar.expert/explorer/testnet';
-const SERVERS = ['https://soroban-testnet.stellar.org', 'https://soroban-rpc.testnet.stellar.gateway.fm'];
+export const RPC = 'https://soroban-testnet.stellar.org';
+const SERVERS = [RPC, 'https://soroban-rpc.testnet.stellar.gateway.fm'];
 const FRIENDBOT = 'https://friendbot.stellar.org';
 
 /** Above the smallest fee, so that a busy test network does not leave us out. */
 const FEE = `${Number(BASE_FEE) * 100}`;
 /** How long a signature on a call stays valid: about an hour. */
 const SIGNATURE_LEDGERS = 720;
+/** In ledgers: the longest life of an entry, about six months. It must be even. */
+const LONGEST_LIFE = 3_110_398;
 /** Signatures cost a little more than the simulation says. */
 const LEEWAY = { cpuInstructions: 1_000_000 };
 /** Anybody can ask a question: this account does not exist. */
 const NOBODY = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
+/** Somebody new, whose key lives only in memory. */
+export const newSigner = (): Signer => new contract.KeypairSigner(Keypair.random(), PASSPHRASE);
 
 /** The network answered, and the answer is no. */
 export class Rejected extends Error {
@@ -153,6 +161,21 @@ export class Network {
     return this.submit(await this.build(operations, source.address), [source, ...others]);
   }
 
+  /**
+   * Keeps some entries of the ledger for as long as the network allows, about six months.
+   * In two steps, because the rent of a large contract for so long is over the largest fee a
+   * transaction can pay.
+   */
+  async keep(keys: xdr.LedgerKey[], source: Signer): Promise<void> {
+    for (const extendTo of [LONGEST_LIFE / 2, LONGEST_LIFE]) {
+      const extension = Operation.extendFootprintTtl({ extendTo });
+      const footprint = new SorobanDataBuilder().setReadOnly(keys).build();
+      const transaction = await this.build([extension], source.address, footprint);
+      const simulation = await this.simulate(transaction);
+      await this.submit(rpc.assembleTransaction(transaction, simulation).build(), [source]);
+    }
+  }
+
   /** Creates an account with 10,000 test lumens. */
   async fund(address: string): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -175,10 +198,15 @@ export class Network {
     );
   }
 
-  private async build(operations: xdr.Operation[], source: string): Promise<Transaction> {
+  private async build(
+    operations: xdr.Operation[],
+    source: string,
+    footprint?: xdr.SorobanTransactionData,
+  ): Promise<Transaction> {
     const account = await this.ask((server) => server.getAccount(source));
     const builder = new TransactionBuilder(account, { fee: FEE, networkPassphrase: PASSPHRASE });
     operations.forEach((operation) => builder.addOperation(operation));
+    if (footprint) builder.setSorobanData(footprint);
     return builder.setTimeout(120).build();
   }
 
@@ -244,14 +272,18 @@ function signEntry(entry: xdr.SorobanAuthorizationEntry, signer: Signer, until: 
     const options = { networkPassphrase: PASSPHRASE, address: signer.address };
     const answer = await signer.signAuthEntry!(preimage.toXdr('base64'), options);
     if (answer.error) throw new Rejected(answer.error.message);
-    return { signature: fromBase64(answer.signedAuthEntry), publicKey: signer.address };
+    return {
+      signature: fromBase64(answer.signedAuthEntry),
+      publicKey: answer.signerAddress ?? signer.address,
+    };
   };
   return authorizeEntry(entry, sign, until, PASSPHRASE);
 }
 
 /** No answer, or a server in trouble. Other errors are answers. */
 function isSilence(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
+  // A busy server says so in an answer of its own: "preflight queue full; retry later".
+  if (!(error instanceof Error)) return /retry later/.test((error as { message?: string })?.message ?? '');
   const status = (error as { response?: { status?: number } }).response?.status;
   if (status) return status === 429 || status >= 500;
   return error instanceof TypeError || /timeout|network|fetch/i.test(error.message);

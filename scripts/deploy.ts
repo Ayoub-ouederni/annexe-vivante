@@ -3,19 +3,16 @@
 //
 // The keys are made here and forgotten at the end. Nobody can change what is deployed.
 
-import { readFile, writeFile } from 'node:fs/promises';
-import { Address, Asset, contract, Keypair, Operation } from '@stellar/stellar-sdk';
+import { writeFile } from 'node:fs/promises';
+import { Address, Asset, Operation } from '@stellar/stellar-sdk';
 import { ONE } from '../web/src/lib/amounts';
 import { sha256, toHex } from '../web/src/lib/bytes';
 import type { Deployment } from '../web/src/lib/deployment';
-import { Engine } from '../web/src/lib/engine';
-import { Network, PASSPHRASE } from '../web/src/lib/network';
+import { Network, newSigner } from '../web/src/lib/network';
 import { createSession, FILM, filmPlot, openSession, withAddresses } from '../web/src/lib/session';
 import { Token } from '../web/src/lib/token';
-
-const root = new URL('../../', import.meta.url);
-const read = async (path: string) => new Uint8Array(await readFile(new URL(path, root)));
-const newSigner = () => new contract.KeypairSigner(Keypair.random(), PASSPHRASE);
+import { keepAlive } from './keep';
+import { dollars, expect, loadEngine, read, root } from './terminal';
 
 const network = new Network();
 const deployer = newSigner();
@@ -65,7 +62,7 @@ const deployment: Deployment = {
 };
 
 // The example: signed, paid twice, attacked once, and with a change waiting for signatures.
-const engine = await Engine.load(await read('prebuilt/engine.wasm'));
+const engine = await loadEngine();
 const plot = filmPlot(await read('templates/film.xlsx'));
 const saved = await createSession({ network, engine, deployment }, plot, (step) =>
   console.log(`Example: ${step}`),
@@ -82,29 +79,21 @@ note(
   await schedule.sign(others, await sha256(session.file), keeper),
 );
 
-const pay = async (dollars: bigint) => {
-  const amount = `${dollars.toLocaleString('en-US')} ${asset.getCode()}`;
-  note(`${amount} arrive`, await token.transfer(buyer, schedule.address, dollars * ONE));
+const pay = async (income: bigint) => {
+  const amount = `${income.toLocaleString('en-US')} ${asset.getCode()}`;
+  note(`${amount} arrive`, await token.transfer(buyer, schedule.address, income * ONE));
   return note(`${amount} shared`, await schedule.distribute(buyer));
 };
 const first = await pay(18_400n);
 await pay(10_000n);
 
-const forged = withForgedResult(session.file);
+const forged = engine.edit(session.file, [{ sheet: 0, row: 14, column: 3, text: '1864', forged: true }])!;
 const refused = note('A forged result, refused', await schedule.propose(keeper, forged));
 const greedy = withAddresses(engine, await read('templates/film-45-percent.xlsx'), addresses)!;
 const waiting = note('A higher share for the producer, not signed', await schedule.propose(keeper, greedy));
 
-function withForgedResult(file: Uint8Array): Uint8Array {
-  return engine.edit(file, [{ sheet: 0, row: 14, column: 3, text: '1864', forged: true }])!;
-}
-
 // Everything must have gone as told, or the file is not written.
 const status = await schedule.status();
-const expect = (what: string, found: unknown, wanted: unknown) => {
-  if (`${found}` !== `${wanted}`) throw new Error(`${what}: ${found} instead of ${wanted}`);
-};
-const dollars = (units: bigint) => Number(units) / Number(ONE);
 expect(
   'first payments',
   first.value.map((one) => dollars(one.amount)),
@@ -119,6 +108,6 @@ expect('held', status.payees[FILM.composer].held, 2232n * ONE);
 expect('forged file', refused.value.kind === 'refused' && refused.value.refusal.reason, 'value_forged');
 expect('greedy file', waiting.value.kind, 'waiting');
 
-done('Kept alive', await schedule.extend(buyer));
+await keepAlive(network, deployment, deployer);
 await writeFile(new URL('prebuilt/deployment.json', root), `${JSON.stringify(deployment, null, 2)}\n`);
 console.log(`\nThe example: ${schedule.address}\nWritten in prebuilt/deployment.json`);

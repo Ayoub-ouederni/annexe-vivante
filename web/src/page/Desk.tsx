@@ -9,8 +9,8 @@ import { Rejected, Unreachable, type Signer } from '../lib/network';
 import { explainCode, type Schedule } from '../lib/schedule';
 import type { Transaction } from '../lib/session';
 import { Token } from '../lib/token';
+import { commit, type Cheat } from '../lib/cheats';
 import { useCase, type Case, type Trouble, type Waiting } from './case';
-import { commit, type Cheat } from './cheats';
 import { Explain } from './Explain';
 import { barKey, FormulaBar } from './FormulaBar';
 import { describe, useHistory } from './history';
@@ -22,7 +22,7 @@ import { Signatures } from './Signatures';
 import type { Cut } from './Strip';
 import { Unreadable } from './Unreadable';
 import { forecast, type Forecast } from './verdict';
-import { download, type World } from './world';
+import { download, loadFile, type World } from './world';
 
 /** For whom the visitor can sign. */
 export interface Hands {
@@ -239,7 +239,7 @@ function OpenDesk(props: Opened) {
       }),
     cheat: async (cheat: Cheat) => {
       setProblem(null);
-      const file = await commit(engine, cheat, live);
+      const file = await commit(engine, cheat, live, loadFile);
       if (file) openDraft(cheat.name, file, cheat.about);
     },
     drop: async (file: File) => {

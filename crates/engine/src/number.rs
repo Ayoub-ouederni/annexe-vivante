@@ -317,15 +317,17 @@ impl Number {
         self.to_decimal().and_then(Self::from_decimal).unwrap_or(self)
     }
 
-    /// The amount in units of `10^-decimals`, cut down, never up.
+    /// The amount in units of `10^-decimals`, cut down. One decimal further is rounded first:
+    /// 18.4 - 1.84 - 14.4 - 0.86 - 0.87 gives 0.429999999999999, and that is 0.43.
     pub fn to_units(self, decimals: u32) -> Option<i128> {
         let decimal = self.to_decimal()?;
-        let shift = decimal.exponent + decimals as i32;
-        let units = if shift >= 0 {
+        let shift = decimal.exponent + decimals as i32 + 1;
+        let tenths = if shift >= 0 {
             (decimal.digits as i128).checked_mul(10i128.checked_pow(shift as u32)?)?
         } else {
-            decimal.drop_digits(shift.unsigned_abs(), Rounding::TowardZero) as i128
+            decimal.drop_digits(shift.unsigned_abs(), Rounding::Nearest) as i128
         };
+        let units = tenths / 10;
         Some(if decimal.negative { -units } else { units })
     }
 
@@ -533,6 +535,8 @@ mod tests {
     fn money_units_are_cut_down() {
         assert_eq!(n("1.84").to_units(7), Some(18_400_000));
         assert_eq!(n("0.00000019").to_units(7), Some(1));
+        assert_eq!(n("0.429999999999999").to_units(7), Some(4_300_000));
+        assert_eq!(n("0.42999999").to_units(7), Some(4_299_999));
         assert_eq!(n("-3").to_units(7), Some(-30_000_000));
         assert_eq!(n("0").to_units(7), Some(0));
         assert_eq!(Number::from_units(184_000_000_000, 7), Some(n("18400")));

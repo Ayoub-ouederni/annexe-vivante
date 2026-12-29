@@ -20,9 +20,9 @@ There are also plain limits: 1,500 cells, 40 lines of payees, 144 KB of XML, 16 
 
 | Call | Instructions | Entries written |
 |---|---|---|
-| `propose`, first version | 43.9 M | 6 |
-| `propose`, a forged value: refused | 28.8 M | 1 |
-| `propose`, 45 % instead of 40 % | 47.2 M | 6 |
+| `propose`, first version | 44.1 M | 6 |
+| `propose`, a forged value: refused | 28.7 M | 1 |
+| `propose`, 45 % instead of 40 % | 47.5 M | 6 |
 | `sign`, five people at once | 5.1 M | 9 |
 | `distribute`, five people | 4.3 M | 12 |
 
@@ -46,6 +46,23 @@ Paying always costs much less than proposing: only the cells that lead to a paym
 
 One step above these sizes, and at 2 and 10 times these sizes, the contract refuses by name. The most expensive refusal costs 288 M.
 
+## In lumens
+
+What the test network charged for the demonstration on 29 December 2026. Most of it is rent: everything a schedule writes is paid for six months in advance.
+
+| Call | Fee |
+|---|---|
+| Create a contract | 0.20 XLM |
+| `propose`: the whole file and its calculation, kept for six months | 6.76 XLM |
+| `sign`, four people | 0.40 XLM |
+| `distribute`, five people: the first one opens an account in the contract for each | 0.43 XLM |
+| `distribute`, the next ones | 0.0025 XLM |
+| `propose`, refused | 0.004 XLM |
+
+The code is another matter. The network charges rent on the size of a program in memory, and for this one, six months cost **446 XLM**. That is paid once for all the schedules, which share the same code. It is more than the largest fee a transaction can have, so no function of the contract tries to pay it: a payday must not become impossible because the rent of the code is due. `npm run extend` pays it in two steps, with an ordinary operation that anybody can send. Code that nobody extends is archived, never lost: the next call restores it, and pays for it. This rule of the network was not tried here.
+
+The prices of the main network were not measured.
+
 ## Measuring again
 
 ```
@@ -54,4 +71,13 @@ cargo test -p schedule --test costs -- --nocapture
 
 The test runs the compiled contract, `prebuilt/schedule.wasm`, and fails if any call goes over a limit of the network: instructions, memory, entries, bytes written, size of the answer.
 
-The contract is 130,007 bytes, for a limit of 131,072. It is compiled for size. Compiled for speed it would use a quarter less instructions, but it would not fit.
+It also damages real files at random and checks that the compiled contract always answers, within the limits. With `WORKBOOKS=<folder>`, it does the same with every workbook of a folder. It was run on 976 workbooks, most of them from the test suites of LibreOffice, Apache POI and IronCalc: an answer for each, and 297 M at most.
+
+To measure on the test network:
+
+```
+SAVE_SHEETS=<folder> cargo test -p schedule --test costs shape
+npm run measure -- <folder>
+```
+
+The contract is 129,973 bytes, for a limit of 131,072. It is compiled for size. Compiled for speed it would use a quarter less instructions, but it would not fit.

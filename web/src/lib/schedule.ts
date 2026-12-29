@@ -80,10 +80,15 @@ export interface Written<T> {
   hash: string;
 }
 
+const mistake = (code: number) => spec.errorCases().find((one) => one.value === code);
+
+/** The name of an error in contracts/schedule/src/types.rs. */
+export const errorName = (code: number) => `${mistake(code)?.name ?? `Error ${code}`}`;
+
 /** What the contract says when it is called the wrong way, in plain words. */
 export function explainCode(code: number): string {
-  const found = spec.errorCases().find((one) => one.value === code);
-  return found ? `${found.doc}`.replace(/\s+/g, ' ').trim() || `${found.name}` : `Error ${code}`;
+  const words = errorName(code).replace(/\B[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+  return `${mistake(code)?.doc ?? ''}`.replace(/\s+/g, ' ').trim() || words;
 }
 
 /** Something the contract wrote on the ledger for everyone to see. */

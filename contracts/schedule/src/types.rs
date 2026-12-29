@@ -18,38 +18,37 @@ pub enum Error {
     AlreadyActive = 4,
     /// This file is already waiting for signatures. Sign it instead.
     AlreadyProposed = 5,
+    /// This file is not waiting for signatures: it was withdrawn, replaced, or another version won.
     NoSuchProposal = 6,
-    /// Another version became active since this one was proposed.
-    ProposalStale = 7,
     /// The proposal waited more than 30 days.
-    ProposalExpired = 8,
+    ProposalExpired = 7,
     /// This person's calculation does not change: they have nothing to sign.
-    NothingToSign = 9,
-    AlreadySigned = 10,
+    NothingToSign = 8,
+    AlreadySigned = 9,
     /// Only the person who proposed a version may cancel it.
-    NotTheProposer = 11,
+    NotTheProposer = 10,
     /// No version has all its signatures yet.
-    NotActiveYet = 12,
+    NotActiveYet = 11,
     /// Nothing is held for this person.
-    NothingHeld = 13,
+    NothingHeld = 12,
     /// The money still cannot reach this person. It stays in their name.
-    StillNotDeliverable = 14,
+    StillNotDeliverable = 13,
     /// A part of a file must hold between 1 and 60,000 bytes.
-    BadPart = 15,
+    BadPart = 14,
     /// This part was never sent to the contract.
-    PartMissing = 16,
+    PartMissing = 15,
     /// The parts do not add up to the announced file.
-    HashMismatch = 17,
+    HashMismatch = 16,
     /// For the money received so far, a due amount is not a number.
-    DueNotANumber = 18,
+    DueNotANumber = 17,
     /// For the money received so far, a due amount is negative.
-    DueNegative = 19,
+    DueNegative = 18,
     /// For the money received so far, the lines add up to more than the total.
-    PaysTooMuch = 20,
+    PaysTooMuch = 19,
     /// For the money received so far, the calculation cannot be done.
-    CalculationStuck = 21,
+    CalculationStuck = 20,
     /// Above 50,000 bytes, a file is stored with `put_part`, then proposed with `propose_parts`.
-    SendInParts = 22,
+    SendInParts = 21,
 }
 
 /// The name of a broken rule and the cell where it is broken.

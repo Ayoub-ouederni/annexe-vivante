@@ -10,6 +10,3 @@ export interface Deployment {
   /** A schedule that has lived already, to be read without any account. */
   example: { address: string; transactions: { what: string; hash: string }[] };
 }
-
-/** Circle's own test dollars. The contract works with any Stellar asset. */
-export const TEST_USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';

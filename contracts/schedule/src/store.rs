@@ -103,10 +103,12 @@ impl<'a> Store<'a> {
         (RENEW_BELOW.min(longest), longest)
     }
 
-    /// The contract itself: its code and what it always needs.
+    /// The contract itself, without its code: all schedules share it, and its rent for six
+    /// months does not even fit in the fee of one transaction. See docs/COSTS.md.
     pub fn renew_contract(&self) {
         let (below, to) = self.lifetime();
-        self.env.storage().instance().extend_ttl(below, to);
+        let contract = self.env.current_contract_address();
+        self.env.deployer().extend_ttl_for_contract_instance(contract, below, to);
     }
 
     /// Everything the active version and the waiting ones need.

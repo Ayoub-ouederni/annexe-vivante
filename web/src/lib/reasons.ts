@@ -1,7 +1,7 @@
 // The reasons of docs/REFUSALS.md, for people.
 
-import { formatNumber } from '../lib/amounts';
-import type { Refusal } from '../lib/engine';
+import { formatNumber } from './amounts';
+import type { Refusal } from './engine';
 
 const REASONS: Record<string, string> = {
   not_a_workbook: 'This is not an .xlsx file.',
