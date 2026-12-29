@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { D as Address, E as Operation, O as Asset, k as Keypair, l as KeypairSigner } from "./shared/spec.mjs";
-import { a as withAddresses, c as ONE, i as createSession, n as NOT_READY, o as Token, r as ROLES, s as Engine, t as KEEPER } from "./shared/session.mjs";
-import { i as PASSPHRASE, o as sha256, r as Network, s as toHex } from "./shared/schedule.mjs";
+import { a as withAddresses, c as ONE, i as openSession, n as createSession, o as Token, r as filmPlot, s as Engine, t as FILM } from "./shared/session.mjs";
+import { i as PASSPHRASE, l as toHex, r as Network, s as sha256 } from "./shared/schedule.mjs";
 // scripts/deploy.ts
 var root = new URL("../../", import.meta.url);
 var read = async (path) => new Uint8Array(await readFile(new URL(path, root)));
@@ -55,20 +55,18 @@ var deployment = {
 	}
 };
 var engine = await Engine.load(await read("prebuilt/engine.wasm"));
-var template = await read("templates/film.xlsx");
-var { session } = await createSession({
+var plot = filmPlot(await read("templates/film.xlsx"));
+var saved = await createSession({
 	network,
 	engine,
-	deployment,
-	template
-}, "The Long Shore", (step) => console.log(`Example: ${step}`));
-var { schedule, people, buyer } = session;
+	deployment
+}, plot, (step) => console.log(`Example: ${step}`));
+var session = openSession(network, saved);
+var { schedule, people, buyer, keeper } = session;
 deployment.example.address = schedule.address;
 session.transactions.forEach((one) => note(one.what, one));
-var everyone = ROLES.map((role) => people[role]);
-var keeper = people[KEEPER];
-var others = everyone.filter((person) => person !== keeper);
-var addresses = everyone.map((person) => person.address);
+var others = people.filter((person) => person !== keeper);
+var addresses = people.map((person) => person.address);
 note("First version signed by the four others", await schedule.sign(others, await sha256(session.file), keeper));
 var pay = async (dollars) => {
 	const amount = `${dollars.toLocaleString("en-US")} ${asset.getCode()}`;
@@ -109,7 +107,7 @@ expect("due", status.payees.map((one) => dollars(one.due)), [
 	4464,
 	2232
 ]);
-expect("held", status.payees[ROLES.indexOf(NOT_READY)].held, 2232n * ONE);
+expect("held", status.payees[FILM.composer].held, 2232n * ONE);
 expect("forged file", refused.value.kind === "refused" && refused.value.refusal.reason, "value_forged");
 expect("greedy file", waiting.value.kind, "waiting");
 done("Kept alive", await schedule.extend(buyer));

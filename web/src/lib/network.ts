@@ -90,6 +90,25 @@ export class Network {
     return (await this.ask((server) => server.getLedgerEntries(...keys))).entries;
   }
 
+  /**
+   * What some contracts wrote on the ledger after `cursor`, or for as long as the network
+   * remembers, which is about a week.
+   */
+  async events(filters: rpc.Api.EventFilter[], cursor?: string) {
+    const events: rpc.Api.EventResponse[] = [];
+    let startLedger = cursor ? 0 : (await this.ask((server) => server.getHealth())).oldestLedger + 100;
+    for (;;) {
+      const page = await this.ask((server) =>
+        server.getEvents(cursor ? { filters, cursor } : { filters, startLedger }),
+      );
+      events.push(...page.events);
+      cursor = page.cursor;
+      // A server looks at some thousands of ledgers at a time. A cursor starts with its ledger.
+      const reached = Number(BigInt(cursor.split('-')[0]) >> 32n);
+      if (reached >= page.latestLedger) return { events, cursor };
+    }
+  }
+
   /** Runs a call without writing anything, and returns its answer. */
   async read(call: xdr.Operation): Promise<xdr.ScVal> {
     const transaction = new TransactionBuilder(new Account(NOBODY, '0'), {

@@ -10,7 +10,7 @@ import { sha256, toHex } from '../web/src/lib/bytes';
 import type { Deployment } from '../web/src/lib/deployment';
 import { Engine } from '../web/src/lib/engine';
 import { Network, PASSPHRASE } from '../web/src/lib/network';
-import { createSession, KEEPER, NOT_READY, ROLES, withAddresses } from '../web/src/lib/session';
+import { createSession, FILM, filmPlot, openSession, withAddresses } from '../web/src/lib/session';
 import { Token } from '../web/src/lib/token';
 
 const root = new URL('../../', import.meta.url);
@@ -66,18 +66,17 @@ const deployment: Deployment = {
 
 // The example: signed, paid twice, attacked once, and with a change waiting for signatures.
 const engine = await Engine.load(await read('prebuilt/engine.wasm'));
-const template = await read('templates/film.xlsx');
-const { session } = await createSession({ network, engine, deployment, template }, 'The Long Shore', (step) =>
+const plot = filmPlot(await read('templates/film.xlsx'));
+const saved = await createSession({ network, engine, deployment }, plot, (step) =>
   console.log(`Example: ${step}`),
 );
-const { schedule, people, buyer } = session;
+const session = openSession(network, saved);
+const { schedule, people, buyer, keeper } = session;
 deployment.example.address = schedule.address;
 session.transactions.forEach((one) => note(one.what, one));
 
-const everyone = ROLES.map((role) => people[role]);
-const keeper = people[KEEPER];
-const others = everyone.filter((person) => person !== keeper);
-const addresses = everyone.map((person) => person.address);
+const others = people.filter((person) => person !== keeper);
+const addresses = people.map((person) => person.address);
 note(
   'First version signed by the four others',
   await schedule.sign(others, await sha256(session.file), keeper),
@@ -93,7 +92,7 @@ await pay(10_000n);
 
 const forged = withForgedResult(session.file);
 const refused = note('A forged result, refused', await schedule.propose(keeper, forged));
-const greedy = withAddresses(engine, await read('templates/film-45-percent.xlsx'), addresses);
+const greedy = withAddresses(engine, await read('templates/film-45-percent.xlsx'), addresses)!;
 const waiting = note('A higher share for the producer, not signed', await schedule.propose(keeper, greedy));
 
 function withForgedResult(file: Uint8Array): Uint8Array {
@@ -116,7 +115,7 @@ expect(
   status.payees.map((one) => dollars(one.due)),
   [2840, 14400, 4464, 4464, 2232],
 );
-expect('held', status.payees[ROLES.indexOf(NOT_READY)].held, 2232n * ONE);
+expect('held', status.payees[FILM.composer].held, 2232n * ONE);
 expect('forged file', refused.value.kind === 'refused' && refused.value.refusal.reason, 'value_forged');
 expect('greedy file', waiting.value.kind, 'waiting');
 

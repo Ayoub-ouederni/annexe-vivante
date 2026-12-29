@@ -1,0 +1,44 @@
+// What to know before trusting it.
+
+const REPOSITORY = 'https://github.com/Ayoub-ouederni/annexe-vivante';
+
+export function About() {
+  return (
+    <footer class="about">
+      <div class="columns">
+        <section>
+          <h2>How it works</h2>
+          <p>
+            The contract unpacks the .xlsx file, reads its cells and runs its formulas, all inside one
+            transaction. It keeps the file, the signatures and what each person was paid. It has no
+            administrator, and its code cannot be replaced.
+          </p>
+          <p>
+            Its engine was compared with LibreOffice on 46,000 random formulas and tried on 970 real
+            workbooks. This page runs the same code.
+          </p>
+        </section>
+        <section>
+          <h2>What it cannot do</h2>
+          <p>
+            It cannot know whether a number typed by hand is true, or stop a buyer from paying somewhere else.
+            If someone loses their key, their own line can no longer change, but everybody is still paid.
+            Amounts are public.
+          </p>
+          <p>It runs on a test network, was not audited, and is not a legal document.</p>
+        </section>
+        <section>
+          <h2>Others worth a look</h2>
+          <p>
+            <a href="https://github.com/ChrisTu117/cellar">Cellar</a> and{' '}
+            <a href="https://github.com/PhiBao/cellproof">Cellproof</a> also bring spreadsheets on a ledger,
+            in other ways.
+          </p>
+          <p>
+            <a href={REPOSITORY}>Source code, tests and limits</a>
+          </p>
+        </section>
+      </div>
+    </footer>
+  );
+}

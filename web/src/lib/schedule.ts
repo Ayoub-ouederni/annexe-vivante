@@ -1,6 +1,6 @@
 // The schedule contract, as described in docs/INTERFACE.md.
 
-import { Address, contract, Operation, xdr } from '@stellar/stellar-sdk';
+import { Address, contract, Operation, type rpc, xdr } from '@stellar/stellar-sdk';
 import { join, sha256, toHex } from './bytes';
 import type { Change, Effect, Refusal, Share } from './engine';
 import { Rejected, type Network, type Receipt, type Signer } from './network';
@@ -32,7 +32,7 @@ export interface Status {
   available: bigint;
   payees: Payee[];
   /** The number of an error, when the active version cannot share the money received. */
-  problem?: number;
+  problem: number | null;
   /** The files waiting for signatures. */
   waiting: Uint8Array[];
 }
@@ -84,6 +84,21 @@ export interface Written<T> {
 export function explainCode(code: number): string {
   const found = spec.errorCases().find((one) => one.value === code);
   return found ? `${found.doc}`.replace(/\s+/g, ' ').trim() || `${found.name}` : `Error ${code}`;
+}
+
+/** Something the contract wrote on the ledger for everyone to see. */
+export type Said =
+  | { name: 'refused'; by: string; refusal: Refusal }
+  | { name: 'proposed'; by: string }
+  | { name: 'signed'; by: string }
+  | { name: 'cancelled'; by: string }
+  | { name: 'activated'; version: number }
+  | { name: 'held'; to: string; amount: bigint }
+  | { name: 'claimed'; to: string; amount: bigint };
+
+export function readEvent({ topic, value }: rpc.Api.EventResponse): Said | undefined {
+  const event = spec.parseEvent(topic, value);
+  return event && ({ name: event.name.toLowerCase(), ...event.data } as Said);
 }
 
 function toVerdict(raw: { tag: string; values: unknown[] }): Verdict {

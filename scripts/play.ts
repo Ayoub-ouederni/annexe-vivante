@@ -8,7 +8,7 @@ import type { Deployment } from '../web/src/lib/deployment';
 import { Engine } from '../web/src/lib/engine';
 import { EXPLORER, Network } from '../web/src/lib/network';
 import type { Status, Verdict } from '../web/src/lib/schedule';
-import { createSession, KEEPER, NOT_READY, ROLES, withAddresses } from '../web/src/lib/session';
+import { createSession, FILM, filmPlot, openSession, withAddresses } from '../web/src/lib/session';
 import { Token } from '../web/src/lib/token';
 
 const root = new URL('../../', import.meta.url);
@@ -34,7 +34,6 @@ const dollars = (amounts: bigint[]) => amounts.map((amount) => Number(amount) / 
 const network = new Network();
 const engine = await Engine.load(await read('prebuilt/engine.wasm'));
 const deployment: Deployment = JSON.parse(new TextDecoder().decode(await read('prebuilt/deployment.json')));
-const template = await read('templates/film.xlsx');
 
 console.log(bold('\nLive Schedule') + dim('  the Excel file everyone signed is the contract that pays them'));
 console.log(dim('Stellar test network. The money is a demonstration asset without any value.'));
@@ -45,13 +44,14 @@ const steps = {
   contract: 'Creating the contract, and giving its buyer some money...',
   file: 'Sending the .xlsx file to the contract, which computes every formula again...',
 };
-const { session } = await createSession({ network, engine, deployment, template }, 'The Long Shore', (step) =>
-  say(steps[step]),
-);
-const { schedule, people, buyer } = session;
-const keeper = people[KEEPER];
-const others = ROLES.filter((role) => role !== KEEPER).map((role) => people[role]);
-const addresses = ROLES.map((role) => people[role].address);
+const plot = filmPlot(await read('templates/film.xlsx'));
+const saved = await createSession({ network, engine, deployment }, plot, (step) => say(steps[step]));
+const session = openSession(network, saved);
+const { schedule, people, buyer, keeper } = session;
+const director = people[FILM.director];
+const composer = people[FILM.composer];
+const others = people.filter((person) => person !== keeper);
+const addresses = people.map((person) => person.address);
 link(session.transactions.at(-1)!.hash);
 say(`The contract, which is also where the money arrives: ${bold(schedule.address)}`);
 
@@ -103,7 +103,7 @@ say(
 );
 
 title('The composer claims');
-const claimed = await schedule.claim(people[NOT_READY]);
+const claimed = await schedule.claim(composer);
 link(claimed.hash);
 expect('claimed', claimed.value, 2232n * ONE);
 say(`${formatAmount(claimed.value)} received. The same transaction opened their account in this currency.`);
@@ -122,7 +122,7 @@ show(refused.value);
 expect('verdict', refused.value.kind === 'refused' && refused.value.refusal.cell, 'C14');
 
 title('The producer raises their own share from 40% to 45%');
-const greedy = withAddresses(engine, await read('templates/film-45-percent.xlsx'), addresses);
+const greedy = withAddresses(engine, await read('templates/film-45-percent.xlsx'), addresses)!;
 const waiting = await schedule.propose(keeper, greedy);
 link(waiting.hash);
 if (waiting.value.kind !== 'waiting') throw new Error(`Unexpected verdict: ${waiting.value.kind}`);
@@ -139,12 +139,12 @@ for (const effect of await schedule.effects(greedyHash, 28_400n * ONE)) {
   const change = formatChange(effect.after - effect.before);
   say(`${effect.name.padEnd(26)}${(effect.after < effect.before ? red : green)(change.padStart(12))}`);
 }
-expect('who must still sign', missing, [people.director.address, people.composer.address]);
+expect('who must still sign', missing, [director.address, composer.address]);
 expect('active version', (await schedule.status()).version, 1);
 say('Until they sign, the old version keeps paying.');
 
 title('They accept, and 10,000 more arrive');
-const accepted = await schedule.sign([people.director, people.composer], greedyHash, keeper);
+const accepted = await schedule.sign([director, composer], greedyHash, keeper);
 link(accepted.hash);
 expect('new version', accepted.value.kind === 'active' && accepted.value.version, 2);
 // The new rate counts from the beginning: the producer first catches up.

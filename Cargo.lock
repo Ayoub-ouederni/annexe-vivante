@@ -708,6 +708,7 @@ name = "engine-web"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "miniz_oxide",
  "sha2",
 ]
 

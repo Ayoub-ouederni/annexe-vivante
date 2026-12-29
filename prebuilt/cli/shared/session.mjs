@@ -1,5 +1,5 @@
 import { D as Address, E as Operation, O as Asset, S as scValToNative, k as Keypair, l as KeypairSigner, x as nativeToScVal } from "./spec.mjs";
-import { a as fromHex, i as PASSPHRASE, t as Schedule } from "./schedule.mjs";
+import { a as fromBase64, c as toBase64, i as PASSPHRASE, o as fromHex, t as Schedule } from "./schedule.mjs";
 // web/src/lib/amounts.ts
 var DECIMALS = 7;
 var ONE = 10n ** BigInt(DECIMALS);
@@ -149,96 +149,112 @@ function drip(network, faucet, to, units) {
 }
 // web/src/lib/session.ts
 /** The people of templates/film.xlsx, in the order of its table. */
-var ROLES = [
-	"distributor",
-	"investors",
-	"producer",
-	"director",
-	"composer"
-];
-/** Who keeps the spreadsheet, and can propose a new one. */
-var KEEPER = "producer";
-/** Has no account in this currency yet, as often happens. Their share must wait for them. */
-var NOT_READY = "composer";
-/** What the buyer of the film has to spend. */
-var POCKET = 200000n * ONE;
-var signer = (key) => new KeypairSigner(key, PASSPHRASE);
-/** Puts other addresses in the table of a schedule, one per line. */
+var FILM = {
+	distributor: 0,
+	investors: 1,
+	producer: 2,
+	director: 3,
+	composer: 4
+};
+var filmPlot = (file) => ({
+	title: "The Long Shore",
+	file,
+	keeper: FILM.producer,
+	notReady: FILM.composer
+});
+/** What the buyer has to spend. */
+var POCKET = 500000n * ONE;
+/** A transaction holds 20 signatures at most. */
+var ACCOUNTS_AT_ONCE = 15;
+var signer = (secret) => new KeypairSigner(Keypair.fromSecret(secret), PASSPHRASE);
+/** Puts other addresses in the table of a schedule, one per line. `null` if the file is refused. */
 function withAddresses(engine, file, addresses) {
 	const { grid, schedule } = engine.read(file);
-	if (!grid || !schedule) throw new Error("This file is not a schedule.");
+	if (!grid || !schedule) return null;
 	const edits = schedule.payees.map(({ addressAt }, i) => ({
 		...locate(grid, addressAt),
 		text: addresses[i]
 	}));
 	return engine.edit(file, edits);
 }
-/**
-* Creates everything and proposes the first version. It then waits for the other signatures.
-* `keep` receives what is needed to come back to this session later.
-*/
-async function createSession(world, title, report = () => {}) {
-	const { network, engine, deployment, template } = world;
-	const keys = ROLES.map(() => Keypair.random());
-	const buyerKey = Keypair.random();
-	const people = Object.fromEntries(ROLES.map((role, i) => [role, signer(keys[i])]));
-	const buyer = signer(buyerKey);
-	const keeper = people[KEEPER];
-	const others = [buyer, ...ROLES.filter((role) => role !== KEEPER).map((role) => people[role])];
+/** Creates everything and proposes the first version. It then waits for the other signatures. */
+async function createSession(world, plot, report = () => {}) {
+	const { network, engine, deployment } = world;
+	const lines = engine.read(plot.file).schedule?.payees;
+	if (!lines) throw new Error("This file is not a schedule.");
+	const secrets = new Map(lines.map(({ address }) => [address, Keypair.random().secret()]));
+	const people = lines.map(({ address }) => secrets.get(address));
+	const buyerSecret = Keypair.random().secret();
+	const keeper = signer(people[plot.keeper]);
+	const buyer = signer(buyerSecret);
+	const notReady = plot.notReady === void 0 ? void 0 : signer(people[plot.notReady]);
+	const others = [buyer, ...[...secrets.values()].map(signer)].filter(({ address }) => address !== keeper.address);
+	const file = withAddresses(engine, plot.file, people.map((secret) => signer(secret).address));
+	if (!file) throw new Error("This file cannot be edited here.");
 	const transactions = [];
 	report("accounts");
 	await network.fund(keeper.address);
 	const asset = new Asset(deployment.token.code, deployment.token.issuer);
-	const create = others.map(({ address }) => Operation.createAccount({
-		destination: address,
-		startingBalance: "50"
-	}));
-	const ready = [keeper, ...others].filter((person) => person !== people[NOT_READY]);
-	const open = ready.map(({ address }) => Operation.changeTrust({
+	const openTo = ({ address }) => Operation.changeTrust({
 		asset,
 		source: address
-	}));
-	const accounts = await network.send([...create, ...open], keeper, ready.slice(1));
-	transactions.push({
-		what: "Accounts created",
-		hash: accounts.hash
 	});
+	for (let at = 0; at < others.length; at += ACCOUNTS_AT_ONCE) {
+		const group = others.slice(at, at + ACCOUNTS_AT_ONCE);
+		const ready = group.filter(({ address }) => address !== notReady?.address);
+		const operations = [
+			...group.map(({ address }) => Operation.createAccount({
+				destination: address,
+				startingBalance: "50"
+			})),
+			...ready.map(openTo),
+			...at === 0 ? [openTo(keeper)] : []
+		];
+		const { hash } = await network.send(operations, keeper, ready);
+		transactions.push({
+			what: "Test accounts created",
+			hash
+		});
+	}
 	report("contract");
 	const [deployed] = await Promise.all([Schedule.deploy(network, keeper, {
 		codeHash: fromHex(deployment.codeHash),
 		owner: keeper.address,
 		token: deployment.token.address,
-		title
+		title: plot.title
 	}), drip(network, deployment.faucet, buyer, POCKET)]);
-	const schedule = deployed.value;
 	transactions.push({
 		what: "Contract created",
 		hash: deployed.hash
 	});
 	report("file");
-	const file = withAddresses(engine, template, ROLES.map((role) => people[role].address));
-	const proposed = await schedule.propose(keeper, file);
+	const proposed = await deployed.value.propose(keeper, file);
 	transactions.push({
-		what: "First version proposed by the producer",
+		what: "First version proposed",
 		hash: proposed.hash
 	});
-	const saved = {
-		title,
-		buyer: buyerKey.secret(),
-		people: keys.map((key) => key.secret()),
-		schedule: schedule.address,
+	return {
+		title: plot.title,
+		buyer: buyerSecret,
+		people,
+		keeper: plot.keeper,
+		notReady: plot.notReady,
+		schedule: deployed.value.address,
+		file: toBase64(file),
 		transactions
 	};
+}
+function openSession(network, saved) {
+	const people = saved.people.map(signer);
 	return {
-		session: {
-			title,
-			buyer,
-			people,
-			schedule,
-			file,
-			transactions
-		},
-		saved
+		title: saved.title,
+		buyer: signer(saved.buyer),
+		people,
+		keeper: people[saved.keeper],
+		notReady: saved.notReady === void 0 ? void 0 : people[saved.notReady],
+		schedule: new Schedule(network, saved.schedule),
+		file: fromBase64(saved.file),
+		transactions: saved.transactions
 	};
 }
-export { withAddresses as a, ONE as c, createSession as i, formatAmount as l, NOT_READY as n, Token as o, ROLES as r, Engine as s, KEEPER as t, formatChange as u };
+export { withAddresses as a, ONE as c, openSession as i, formatAmount as l, createSession as n, Token as o, filmPlot as r, Engine as s, FILM as t, formatChange as u };

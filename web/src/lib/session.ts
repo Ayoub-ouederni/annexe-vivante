@@ -1,91 +1,131 @@
-// A film of one's own on the test network: six accounts, a contract, and money to share.
+// A schedule of one's own on the test network: an account for each person, a contract, and
+// somebody with money to share.
 //
 // The keys are made here, hold nothing of value and never leave this machine.
 
 import { Asset, contract, Keypair, Operation } from '@stellar/stellar-sdk';
-import { fromHex } from './bytes';
+import { ONE } from './amounts';
+import { fromBase64, fromHex, toBase64 } from './bytes';
 import { locate } from './cells';
 import type { Deployment } from './deployment';
 import type { Engine } from './engine';
 import { PASSPHRASE, type Network, type Signer } from './network';
-import { ONE } from './amounts';
 import { Schedule } from './schedule';
 import { drip } from './token';
 
+/** What a session is made from. Lines are counted from 0 in the table of the file. */
+export interface Plot {
+  title: string;
+  file: Uint8Array;
+  /** Who keeps the spreadsheet, and can propose a new one. */
+  keeper: number;
+  /** Who has no account in this currency yet, as often happens. Their share must wait. */
+  notReady?: number;
+}
+
 /** The people of templates/film.xlsx, in the order of its table. */
-export const ROLES = ['distributor', 'investors', 'producer', 'director', 'composer'] as const;
-export type Role = (typeof ROLES)[number];
+export const FILM = { distributor: 0, investors: 1, producer: 2, director: 3, composer: 4 };
 
-/** Who keeps the spreadsheet, and can propose a new one. */
-export const KEEPER: Role = 'producer';
-/** Has no account in this currency yet, as often happens. Their share must wait for them. */
-export const NOT_READY: Role = 'composer';
+export const filmPlot = (file: Uint8Array): Plot => ({
+  title: 'The Long Shore',
+  file,
+  keeper: FILM.producer,
+  notReady: FILM.composer,
+});
 
-/** What the buyer of the film has to spend. */
-const POCKET = 200_000n * ONE;
-
-export type Step = 'accounts' | 'contract' | 'file';
+export interface Transaction {
+  what: string;
+  hash: string;
+}
 
 export interface Session {
   title: string;
-  /** Who buys the film and pays its income into the contract. */
+  /** Who pays the income into the contract. */
   buyer: Signer;
-  people: Record<Role, Signer>;
+  /** One for each line of the table. A person with two lines is there twice. */
+  people: Signer[];
+  keeper: Signer;
+  notReady?: Signer;
   schedule: Schedule;
-  /** The film schedule, with the addresses of this session. */
+  /** The file of the plot, with the addresses of this session. */
   file: Uint8Array;
-  transactions: { what: string; hash: string }[];
+  transactions: Transaction[];
 }
 
-interface Saved {
+/** A session as text, to come back to it later. */
+export interface SavedSession {
   title: string;
   buyer: string;
   people: string[];
+  keeper: number;
+  notReady?: number;
   schedule: string;
-  transactions: Session['transactions'];
+  file: string;
+  transactions: Transaction[];
 }
 
-const signer = (key: Keypair): Signer => new contract.KeypairSigner(key, PASSPHRASE);
+export type Step = 'accounts' | 'contract' | 'file';
 
-/** Puts other addresses in the table of a schedule, one per line. */
-export function withAddresses(engine: Engine, file: Uint8Array, addresses: string[]): Uint8Array {
+/** What the buyer has to spend. */
+const POCKET = 500_000n * ONE;
+/** A transaction holds 20 signatures at most. */
+const ACCOUNTS_AT_ONCE = 15;
+
+const signer = (secret: string): Signer => new contract.KeypairSigner(Keypair.fromSecret(secret), PASSPHRASE);
+
+/** Puts other addresses in the table of a schedule, one per line. `null` if the file is refused. */
+export function withAddresses(engine: Engine, file: Uint8Array, addresses: string[]): Uint8Array | null {
   const { grid, schedule } = engine.read(file);
-  if (!grid || !schedule) throw new Error('This file is not a schedule.');
+  if (!grid || !schedule) return null;
   const edits = schedule.payees.map(({ addressAt }, i) => ({
     ...locate(grid, addressAt)!,
     text: addresses[i],
   }));
-  return engine.edit(file, edits)!;
+  return engine.edit(file, edits);
 }
 
-/**
- * Creates everything and proposes the first version. It then waits for the other signatures.
- * `keep` receives what is needed to come back to this session later.
- */
+/** Creates everything and proposes the first version. It then waits for the other signatures. */
 export async function createSession(
-  world: { network: Network; engine: Engine; deployment: Deployment; template: Uint8Array },
-  title: string,
+  world: { network: Network; engine: Engine; deployment: Deployment },
+  plot: Plot,
   report: (step: Step) => void = () => {},
-): Promise<{ session: Session; saved: Saved }> {
-  const { network, engine, deployment, template } = world;
-  const keys = ROLES.map(() => Keypair.random());
-  const buyerKey = Keypair.random();
-  const people = Object.fromEntries(ROLES.map((role, i) => [role, signer(keys[i])])) as Record<Role, Signer>;
-  const buyer = signer(buyerKey);
-  const keeper = people[KEEPER];
-  const others = [buyer, ...ROLES.filter((role) => role !== KEEPER).map((role) => people[role])];
-  const transactions: Session['transactions'] = [];
+): Promise<SavedSession> {
+  const { network, engine, deployment } = world;
+  const lines = engine.read(plot.file).schedule?.payees;
+  if (!lines) throw new Error('This file is not a schedule.');
+  // The same address on two lines is the same person.
+  const secrets = new Map(lines.map(({ address }) => [address, Keypair.random().secret()]));
+  const people = lines.map(({ address }) => secrets.get(address)!);
+  const buyerSecret = Keypair.random().secret();
+  const keeper = signer(people[plot.keeper]);
+  const buyer = signer(buyerSecret);
+  const notReady = plot.notReady === undefined ? undefined : signer(people[plot.notReady]);
+  const others = [buyer, ...[...secrets.values()].map(signer)].filter(
+    ({ address }) => address !== keeper.address,
+  );
+  const file = withAddresses(
+    engine,
+    plot.file,
+    people.map((secret) => signer(secret).address),
+  );
+  if (!file) throw new Error('This file cannot be edited here.');
+  const transactions: Transaction[] = [];
 
   report('accounts');
   await network.fund(keeper.address);
   const asset = new Asset(deployment.token.code, deployment.token.issuer);
-  const create = others.map(({ address }) =>
-    Operation.createAccount({ destination: address, startingBalance: '50' }),
-  );
-  const ready = [keeper, ...others].filter((person) => person !== people[NOT_READY]);
-  const open = ready.map(({ address }) => Operation.changeTrust({ asset, source: address }));
-  const accounts = await network.send([...create, ...open], keeper, ready.slice(1));
-  transactions.push({ what: 'Accounts created', hash: accounts.hash });
+  const openTo = ({ address }: Signer) => Operation.changeTrust({ asset, source: address });
+  for (let at = 0; at < others.length; at += ACCOUNTS_AT_ONCE) {
+    const group = others.slice(at, at + ACCOUNTS_AT_ONCE);
+    const ready = group.filter(({ address }) => address !== notReady?.address);
+    const operations = [
+      ...group.map(({ address }) => Operation.createAccount({ destination: address, startingBalance: '50' })),
+      ...ready.map(openTo),
+      ...(at === 0 ? [openTo(keeper)] : []),
+    ];
+    const { hash } = await network.send(operations, keeper, ready);
+    transactions.push({ what: 'Test accounts created', hash });
+  }
 
   report('contract');
   const [deployed] = await Promise.all([
@@ -93,50 +133,38 @@ export async function createSession(
       codeHash: fromHex(deployment.codeHash),
       owner: keeper.address,
       token: deployment.token.address,
-      title,
+      title: plot.title,
     }),
     drip(network, deployment.faucet, buyer, POCKET),
   ]);
-  const schedule = deployed.value;
   transactions.push({ what: 'Contract created', hash: deployed.hash });
 
   report('file');
-  const file = withAddresses(
-    engine,
-    template,
-    ROLES.map((role) => people[role].address),
-  );
-  const proposed = await schedule.propose(keeper, file);
-  transactions.push({ what: 'First version proposed by the producer', hash: proposed.hash });
+  const proposed = await deployed.value.propose(keeper, file);
+  transactions.push({ what: 'First version proposed', hash: proposed.hash });
 
-  const saved = {
-    title,
-    buyer: buyerKey.secret(),
-    people: keys.map((key) => key.secret()),
-    schedule: schedule.address,
+  return {
+    title: plot.title,
+    buyer: buyerSecret,
+    people,
+    keeper: plot.keeper,
+    notReady: plot.notReady,
+    schedule: deployed.value.address,
+    file: toBase64(file),
     transactions,
   };
-  return { session: { title, buyer, people, schedule, file, transactions }, saved };
 }
 
-/** Comes back to a session kept with {@link createSession}. */
-export function restoreSession(
-  world: { network: Network; engine: Engine; template: Uint8Array },
-  saved: Saved,
-): Session {
-  const people = Object.fromEntries(
-    ROLES.map((role, i) => [role, signer(Keypair.fromSecret(saved.people[i]))]),
-  ) as Record<Role, Signer>;
+export function openSession(network: Network, saved: SavedSession): Session {
+  const people = saved.people.map(signer);
   return {
     title: saved.title,
-    buyer: signer(Keypair.fromSecret(saved.buyer)),
+    buyer: signer(saved.buyer),
     people,
-    schedule: new Schedule(world.network, saved.schedule),
-    file: withAddresses(
-      world.engine,
-      world.template,
-      ROLES.map((role) => people[role].address),
-    ),
+    keeper: people[saved.keeper],
+    notReady: saved.notReady === undefined ? undefined : people[saved.notReady],
+    schedule: new Schedule(network, saved.schedule),
+    file: fromBase64(saved.file),
     transactions: saved.transactions,
   };
 }

@@ -18,6 +18,11 @@ function fromHex(text) {
 function fromBase64(text) {
 	return Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
 }
+function toBase64(bytes) {
+	let text = "";
+	for (const byte of bytes) text += String.fromCharCode(byte);
+	return btoa(text);
+}
 function join(parts) {
 	const whole = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
 	let at = 0;
@@ -85,6 +90,29 @@ var Network = class {
 	/** The entries of the ledger under these keys, those that exist. */
 	async entries(...keys) {
 		return (await this.ask((server) => server.getLedgerEntries(...keys))).entries;
+	}
+	/**
+	* What some contracts wrote on the ledger after `cursor`, or for as long as the network
+	* remembers, which is about a week.
+	*/
+	async events(filters, cursor) {
+		const events = [];
+		let startLedger = cursor ? 0 : (await this.ask((server) => server.getHealth())).oldestLedger + 100;
+		for (;;) {
+			const page = await this.ask((server) => server.getEvents(cursor ? {
+				filters,
+				cursor
+			} : {
+				filters,
+				startLedger
+			}));
+			events.push(...page.events);
+			cursor = page.cursor;
+			if (Number(BigInt(cursor.split("-")[0]) >> 32n) >= page.latestLedger) return {
+				events,
+				cursor
+			};
+		}
 	}
 	/** Runs a call without writing anything, and returns its answer. */
 	async read(call) {
@@ -375,4 +403,4 @@ function unwrap(method, value) {
 	const native = spec.funcResToNative(method, value);
 	return native instanceof Ok ? native.unwrap() : native;
 }
-export { fromHex as a, PASSPHRASE as i, EXPLORER as n, sha256 as o, Network as r, toHex as s, Schedule as t };
+export { fromBase64 as a, toBase64 as c, PASSPHRASE as i, toHex as l, EXPLORER as n, fromHex as o, Network as r, sha256 as s, Schedule as t };

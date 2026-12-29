@@ -11,6 +11,13 @@ export function formatAmount(units: bigint): string {
   return `${units < 0n ? '−' : ''}${whole}${cents && `.${cents.padEnd(2, '0')}`}`;
 }
 
+/** A number from a sheet, `18400.5`, as `18,400.5`. Any other text stays as it is. */
+export function formatNumber(text: string): string {
+  const [whole, decimals] = text.split('.');
+  if (!/^-?\d+$/.test(whole) || !/^\d*$/.test(decimals ?? '')) return text;
+  return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (decimals ? `.${decimals.slice(0, DECIMALS)}` : '');
+}
+
 /** With its sign, for what someone wins or loses. */
 export function formatChange(units: bigint): string {
   return units > 0n ? `+${formatAmount(units)}` : formatAmount(units);
