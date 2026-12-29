@@ -50,7 +50,7 @@ They keep their spreadsheet program, not their old file: a schedule needs one ce
 - **One contract per schedule.** Its address is where the money arrives, with ordinary transfers. Nobody declares the income: it is the balance plus what was paid.
 - **Cumulative.** The sheet says what each person must have received for some total. The contract pays the difference. Without this, investors would be paid back twice.
 - **Signatures follow the calculation.** Each person has a fingerprint of the whole calculation behind their amount. A raise, a trap that opens above 100,000 or another address changes it. Moving rows, or fixing a typo, does not.
-- **One person never blocks the others.** A transfer that fails is held in the person's name, and `claim` opens their account in this currency and pays them in one step.
+- **One person never blocks the others.** A transfer that fails is held in the person's name, and `claim` opens their account in this currency and pays them in one step. A line that breaks for some total, by mistake or on purpose, gives nothing until it is corrected, and the others are paid.
 - **No administrator, no upgrade.** Once created, nobody can change the code of a contract, us included.
 - **One engine.** The page runs the same Rust code as the contract, compiled for the browser. It shows the answer before you send anything, and the contract has the last word.
 
@@ -82,8 +82,8 @@ Its story, one transaction at a time. The page shows it too, at `http://localhos
 10. [A higher share for the producer, not signed](https://stellar.expert/explorer/testnet/tx/1eec011ee12f48f93ca05d4be30f14b69399f543ad61de7b9522c7b75e5b46a1)
 <!-- /deployment -->
 
-- **[Attacks](docs/ATTACKS.md)**: twenty attempts to cheat or to block the others, made for real, with each answer. `npm run attack` does it again.
-- **Circle's test USDC**: a [contract](https://stellar.expert/explorer/testnet/contract/CDASZP3SUP2A3ZUUGURCZ6KCLQNN42E7I4Q34D4VJVLNFB7H5J3R3L2B) that [received 18.40 USDC](https://stellar.expert/explorer/testnet/tx/cfd39550f454edca59cff760c2a00bf1821ca84d88e769aa46c1d0abc685038c) and [shared them](https://stellar.expert/explorer/testnet/tx/12ed655eabb161ee84bf2e476e4d4561d11a9777f17579aacb0645eaf9f2d172). `npm run play:usdc` does it again.
+- **[Attacks](docs/ATTACKS.md)**: 22 attempts to cheat or to block the others, on this network. Each has its answer: a transaction to open, or the error that stopped the call before the ledger. `npm run attack` does it again.
+- **Circle's test USDC**: a [contract](https://stellar.expert/explorer/testnet/contract/CASPB6H5JQ4PYZ36PITQ3Y2O5YPZXGCWLBLLWCYSM4AJ6DSAO3PFACBR) that [received 18.40 USDC](https://stellar.expert/explorer/testnet/tx/57603a0b8d144efd90ad7b9f93a034f3a8c0c42862eb9926c3b19fd30cea4f79) and [shared them](https://stellar.expert/explorer/testnet/tx/35b44c6b9b4fbca4d93e1c2ff77f01b85d82b920f31971f77fad4824182f4b9d). `npm run play:usdc` does it again.
 
 The test network is erased from time to time. `npm run deploy` puts everything back in two minutes, with new addresses.
 
@@ -92,6 +92,7 @@ The test network is erased from time to time. `npm run deploy` puts everything b
 - The film, the record, the people and the amounts are invented.
 - The money of the demonstration, DEMOUSD, is our own test asset. It has no value, and a [small contract](contracts/faucet/src/lib.rs) gives it to anybody. Circle's test USDC works the same way.
 - In the demonstration you play all five people. Their keys are created in your browser and stay there. To sign with your own wallet, use "Your own file". The list of wallets was tested, a signature with a real wallet extension was not.
+- The schedules of this repository were saved by LibreOffice. The engine also reads real workbooks saved by Microsoft Excel (834 of the 976 it was tried on) and by Google Sheets (7), but nobody has written a schedule with those two yet.
 
 ## Limits
 
@@ -99,8 +100,11 @@ The test network is erased from time to time. `npm run deploy` puts everything b
 - It cannot stop a buyer from paying somewhere else.
 - Somebody who loses their key can no longer accept a change of their own line, nor collect money that is held for them. Everybody else is still paid.
 - When somebody replaces another person halfway, their "due to date" also counts from the beginning. The sheet has to say so.
-- Hidden rows, columns and sheets are refused, but a cell can still be painted white, or covered by a picture. Read the sheet in the page, which shows what the contract reads, before you sign.
-- One transaction limits the size of a sheet: about 1,000 filled cells or 240 formulas, and 40 people. [The measures](docs/COSTS.md).
+- Hidden rows, columns and sheets are refused. But a cell can still be painted white, written in tiny letters, covered by a picture, or have a format that shows another number. Before you sign, read the sheet in the page: it shows what the contract reads, without colours or formats.
+- Signatures follow the calculations and the addresses. A name or a note can change without any signature, and the change is listed with the version.
+- Money that the sheet gives to nobody stays in the contract, and one person can give it to themselves: nobody else's calculation changes. So give every amount to somebody.
+- When a signed change becomes active, the other files that wait for signatures are dropped, and have to be proposed again.
+- One transaction limits the size of a sheet: about 900 filled cells or 220 formulas, and 40 people. [The measures](docs/COSTS.md).
 - 40 functions of Excel are known. [Any other one](docs/FORMAT.md#functions) is refused, never guessed.
 - Everything is public: names, amounts, and the file itself.
 - Test network only. Not audited. Not a legal document.

@@ -27,7 +27,7 @@ A refusal has five fields: `reason`, `sheet`, `cell`, `found` and `expected`. Th
 | Reason | Meaning |
 |---|---|
 | `hidden_sheet` | A sheet is hidden |
-| `hidden_row` | A row holds something and is hidden, or less than one point high |
+| `hidden_row` | A row holds something and is hidden, or less than six points high |
 | `hidden_column` | A column holds something and is hidden, or less than one character wide |
 | `hidden_by_merge` | A cell holds something under a merged one |
 
