@@ -216,12 +216,13 @@ export function Sheet(props: Props) {
   useEffect(() => {
     const cell = pointed && box.current?.querySelector<HTMLTableCellElement>('td.selected');
     if (!cell) return;
-    const { offsetLeft: from, offsetWidth: width } = cell;
     const { scrollLeft: left, clientWidth: seen } = box.current!;
+    const { left: at, width } = cell.getBoundingClientRect();
+    const from = at - box.current!.getBoundingClientRect().left + left;
     // On a phone, the first column stays in place.
     const fixed = PHONE.matches ? NUMBERS + wide[0] : 0;
     if (cell.cellIndex === 1 || (from >= left + fixed && from + width <= left + seen)) return;
-    box.current!.scrollTo({ left: from - Math.max(fixed + 8, seen / 3) });
+    box.current!.scrollTo({ left: from - Math.max(fixed, seen / 3) });
   }, [pointed]);
 
   const rows = useMemo(() => rowsOf(cells), [cells]);

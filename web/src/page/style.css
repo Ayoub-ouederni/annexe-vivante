@@ -1428,9 +1428,22 @@ small {
   .grid tr > :nth-child(2) {
     left: 38px;
   }
+  .paper footer {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+  .paper footer > .link {
+    margin-left: auto;
+    padding-block: 8px;
+    white-space: nowrap;
+  }
   .pencil {
-    padding: 0 4px 0 9px;
+    width: 100px;
+    padding: 0 20px 0 9px;
     font-size: 19px;
+    line-height: 17px;
+    text-align: left;
+    white-space: normal;
   }
   .grid td.text.short .value {
     height: auto;
