@@ -63,23 +63,23 @@ The details: [format of a schedule](docs/FORMAT.md), [functions of the contract]
 <!-- deployment: written by npm run deploy -->
 | | |
 |---|---|
-| A schedule that has already lived | [`CCKQBZQ6XMWKZ4QHLEVMVMWJDAAFA2PPLUFOT2JSX7LPLYTVSII37BJF`](https://stellar.expert/explorer/testnet/contract/CCKQBZQ6XMWKZ4QHLEVMVMWJDAAFA2PPLUFOT2JSX7LPLYTVSII37BJF) |
-| DEMOUSD, the test asset | [`CCSFUT7O26IX36CXHBR6GUVK36KVA76UQFW7HTXKW6H3B2QORAW6GWRG`](https://stellar.expert/explorer/testnet/contract/CCSFUT7O26IX36CXHBR6GUVK36KVA76UQFW7HTXKW6H3B2QORAW6GWRG) |
-| The faucet of this asset | [`CD3OJXULHSGDSI5WGZRHBB3TH4YEEJRLLV745C3FA2DZSEAUV3YAVFON`](https://stellar.expert/explorer/testnet/contract/CD3OJXULHSGDSI5WGZRHBB3TH4YEEJRLLV745C3FA2DZSEAUV3YAVFON) |
-| Hash of the code, [`prebuilt/schedule.wasm`](prebuilt/schedule.wasm) | `c6582cc364fbcc2d4414aa97792863df8386b5fb916b55ed1ef83c39849058d4` |
+| A schedule that has already lived | [`CA23R6KWJF3NFLF6JTOTXRUVYOGNE3DEEDGUSJWY2ABYBIXHFFISIWOP`](https://stellar.expert/explorer/testnet/contract/CA23R6KWJF3NFLF6JTOTXRUVYOGNE3DEEDGUSJWY2ABYBIXHFFISIWOP) |
+| DEMOUSD, the test asset | [`CDFDOADAKDUSCWZOUVKJ5THRYJC3GIAYE54VCPARN7HUOFGDGB26CJQQ`](https://stellar.expert/explorer/testnet/contract/CDFDOADAKDUSCWZOUVKJ5THRYJC3GIAYE54VCPARN7HUOFGDGB26CJQQ) |
+| The faucet of this asset | [`CDFUD3NBCOLJR5ONO2DVRZXCVLQPEDDITL2MWHOOOMMNJ5QE2QUPFJKW`](https://stellar.expert/explorer/testnet/contract/CDFUD3NBCOLJR5ONO2DVRZXCVLQPEDDITL2MWHOOOMMNJ5QE2QUPFJKW) |
+| Hash of the code, [`prebuilt/schedule.wasm`](prebuilt/schedule.wasm) | `4b1455ec971c68972aeb9672992a8b9eeeea5df68e0064980c96bf4e2b90015f` |
 
-Its story, one transaction at a time. The page shows it too, at `http://localhost:4102/#/CCKQBZQ6XMWKZ4QHLEVMVMWJDAAFA2PPLUFOT2JSX7LPLYTVSII37BJF`.
+Its story, one transaction at a time. The page shows it too, at `http://localhost:4102/#/CA23R6KWJF3NFLF6JTOTXRUVYOGNE3DEEDGUSJWY2ABYBIXHFFISIWOP`.
 
-1. [Test accounts created](https://stellar.expert/explorer/testnet/tx/cdc1a242a384d1c93f0623f9d13f5c89b5cfe6c3c08d3021c7fd2a9f4bdc18ff)
-2. [Contract created](https://stellar.expert/explorer/testnet/tx/ac302c2fbfd49a52daadb20e294cb7903def25fe2b726e6479d2feefcc2dc48d)
-3. [First version proposed](https://stellar.expert/explorer/testnet/tx/10c206bee8c12a56adfd8319a925439c6f71aa83087b0569b213b6be5922939c)
-4. [First version signed by the four others](https://stellar.expert/explorer/testnet/tx/057067eaaeb45fc25b23eb4575fd45821377865c7fc72da782e3920b62349fb4)
-5. [18,400 DEMOUSD arrive](https://stellar.expert/explorer/testnet/tx/66ec36d9c4515682cf6163c3e56cd6cb917ce63e0a4c4dc7d055f4b57dc4a045)
-6. [18,400 DEMOUSD shared](https://stellar.expert/explorer/testnet/tx/44a1c65a56ca942405f09ea3823914f5de1ad854f30f6a7ff8d4568780dfde4a)
-7. [10,000 DEMOUSD arrive](https://stellar.expert/explorer/testnet/tx/0c988126dacfdf955c7cfa7e1e9d435a72311141d429e1e8511e4a307ef7c39b)
-8. [10,000 DEMOUSD shared](https://stellar.expert/explorer/testnet/tx/a263a127a7d332dcd2f4ed97205658aae0e321d10088d6b7e16dddf10c227123)
-9. [A forged result, refused](https://stellar.expert/explorer/testnet/tx/8ce0d1fbf06046a50a2445d89ebf5469f7f813c74d66daa3abf547a74e825deb)
-10. [A higher share for the producer, not signed](https://stellar.expert/explorer/testnet/tx/25b00882f13e3711c441cde3f5301e09c45cedbae89e4d6fd5e2cd37eab26ba4)
+1. [Test accounts created](https://stellar.expert/explorer/testnet/tx/9747531c21ef6a76defded4cf1183db69003ac6bcbc19226590af2a405a0e8f2)
+2. [Contract created](https://stellar.expert/explorer/testnet/tx/f64617ca9cfb29708425222cf1dcbe114146d0bd9eacbdfd6bf535a8fa897373)
+3. [First version proposed](https://stellar.expert/explorer/testnet/tx/e69dc1b3d8448cd5e4806a750cffd7a322361314a02fcb322712c0361a755278)
+4. [First version signed by the four others](https://stellar.expert/explorer/testnet/tx/e52c2d9351ccfa9d841dff503cf408763aa5e27e329ab75e776f68334a1d38ff)
+5. [18,400 DEMOUSD arrive](https://stellar.expert/explorer/testnet/tx/813c350ffbc5ffa47b0af63815de0b6a41f1d4b55570debd12245b9f18f4b918)
+6. [18,400 DEMOUSD shared](https://stellar.expert/explorer/testnet/tx/4f6b7dc547a6096b70e945ddb7003970850839c3321c9e88286b553f59162d21)
+7. [10,000 DEMOUSD arrive](https://stellar.expert/explorer/testnet/tx/1ec6b272089e83c191bce2d23155695cdf8c5b6e80db0c00a48e687dd62cdf5f)
+8. [10,000 DEMOUSD shared](https://stellar.expert/explorer/testnet/tx/e7d957e92a1b5166b8132c5b0e64a75fbf100ee1c655196e7cf601e63f709b48)
+9. [A forged result, refused](https://stellar.expert/explorer/testnet/tx/0300e56577dedffd8e7f9bf52c0591510352b48addac4c7ddb4043edba8efb3f)
+10. [A higher share for the producer, not signed](https://stellar.expert/explorer/testnet/tx/1eec011ee12f48f93ca05d4be30f14b69399f543ad61de7b9522c7b75e5b46a1)
 <!-- /deployment -->
 
 - **[Attacks](docs/ATTACKS.md)**: twenty attempts to cheat or to block the others, made for real, with each answer. `npm run attack` does it again.

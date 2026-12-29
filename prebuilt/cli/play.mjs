@@ -105,10 +105,11 @@ var names = new Map((await schedule.status()).payees.map((payee) => [payee.addre
 var missing = review.must_sign.filter((address) => !already.includes(address));
 say(yellow(`WAITING  for ${missing.map((address) => names.get(address)).join(" and ")}`));
 var greedyHash = await sha256(greedy);
-for (const effect of await schedule.effects(greedyHash, 28400n * ONE)) {
-	if (effect.after === effect.before) continue;
-	const change = formatChange(effect.after - effect.before);
-	say(`${effect.name.padEnd(26)}${(effect.after < effect.before ? red : green)(change.padStart(12))}`);
+var [now, next] = await Promise.all([null, greedyHash].map((version) => schedule.preview(version, 28400n * ONE)));
+for (const { name, address, due } of next) {
+	const change = due - now.find((share) => share.address === address).due;
+	if (change === 0n) continue;
+	say(`${name.padEnd(26)}${(change < 0n ? red : green)(formatChange(change).padStart(12))}`);
 }
 expect("who must still sign", missing, [director.address, composer.address]);
 expect("active version", (await schedule.status()).version, 1);

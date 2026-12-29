@@ -166,15 +166,23 @@ var token = new Token(network, deployment.token.address);
 var director = people[FILM.director];
 var composer = people[FILM.composer];
 await schedule.sign(people.filter((person) => person !== keeper), await sha256(file), keeper);
-/** Sends money, has it shared, and returns what each person earned. */
-async function income(amount) {
-	const earned = async () => (await schedule.status()).payees.map(({ paid, held }) => paid + held);
-	const before = await earned();
-	await token.transfer(buyer, schedule.address, amount * ONE);
-	await schedule.distribute(buyer);
-	return (await earned()).map((now, i) => dollars(now - before[i]));
+/** What each person has earned so far, in the order of the sheet. */
+async function earned() {
+	const accounts = new Map((await schedule.status()).payees.map((payee) => [payee.address, payee]));
+	return people.map(({ address }) => accounts.get(address).paid + accounts.get(address).held);
 }
-expect("first income", await income(18400n), [
+/** Has the money shared, checks what each person earns, and returns the transaction. */
+async function share(what, wanted) {
+	const before = await earned();
+	const { hash } = await schedule.distribute(buyer);
+	expect(what, (await earned()).map((now, i) => dollars(now - before[i])), wanted);
+	return hash;
+}
+async function income(amount, wanted) {
+	await token.transfer(buyer, schedule.address, amount * ONE);
+	return share(`${dollars(amount * ONE).toLocaleString("en-US")} arrive`, wanted);
+}
+await income(18400n, [
 	1840,
 	14400,
 	864,
@@ -184,7 +192,7 @@ expect("first income", await income(18400n), [
 say(`A film, five people, a signed file, 18,400 already shared: ${schedule.address}`);
 var names = new Map((await schedule.status()).payees.map((payee) => [payee.address, payee.name]));
 function describe(verdict) {
-	if (verdict.kind === "active") return `Accepted as version ${verdict.version}, without any signature.`;
+	if (verdict.kind === "active") return `Accepted as version ${verdict.version}, without any other signature.`;
 	if (verdict.kind === "waiting") {
 		const { review, signed } = verdict.proposal;
 		const missing = review.must_sign.filter((address) => !signed.includes(address));
@@ -266,32 +274,86 @@ var theirs = engine.edit(file, [{
 var theirsHash = await sha256(theirs);
 await schedule.propose(director, theirs);
 var typo = named("Fix a typo");
-await propose(typo.name, typo.about, "active", await commit(engine, typo, file, loadCheat));
-await blocked("Bring back an old proposal", "The director proposed it against version 1. Version 2 is active now.", "NoSuchProposal", () => schedule.sign([keeper], theirsHash, keeper));
+var corrected = await commit(engine, typo, file, loadCheat);
+await propose(typo.name, typo.about, "active", corrected);
+expect("files still waiting", (await schedule.status()).waiting.length, 2);
+/** Only the calculation of the composer changes, so nobody else has a say. */
+async function composerWrites(due, others = []) {
+	const changed = engine.edit(corrected, [...others, {
+		sheet: 0,
+		row: 16,
+		column: 3,
+		text: due
+	}]);
+	const { value } = await schedule.propose(composer, changed);
+	expect("the line of the composer changed", value.kind, "active");
+}
+await composerWrites("=IF(AND(B4>168*168,B4<169*169),\"nothing\",B20-C14-C15)");
+await blocked("Bring back an old proposal", "The director made it before the composer changed their own line.", "NoSuchProposal", () => schedule.sign([keeper], theirsHash, keeper));
 var asset = new Asset(deployment.token.code, deployment.token.issuer);
 await token.transfer(director, buyer.address, 864n * ONE);
-var closed = await network.send([Operation.changeTrust({
+await network.send([Operation.changeTrust({
 	asset,
 	limit: "0"
 })], director);
-expect("second income", await income(10000n), [
+var second = await income(10000n, [
 	1e3,
 	0,
 	3600,
 	3600,
-	1800
+	0
 ]);
 var status = await schedule.status();
-expect("held for the director", dollars(status.payees[FILM.director].held), 3600);
-expect("paid", dollars(status.paid), 24800);
+expect("held for the director", dollars(status.payees.find(({ address }) => address === director.address).held), 3600);
+expect("paid", dollars(status.paid), 23e3);
 report({
 	what: "Close an account just before a payday",
 	about: "The director refuses the currency, so that the transfer to them fails and stops the others.",
-	answer: "The four others are paid. The 3,600 of the director are held in their name.",
-	hash: closed.hash
+	answer: "The others are paid. The 3,600 of the director are held in their name.",
+	hash: second
 });
+report({
+	what: "Break the sheet for everyone",
+	about: "The composer rewrites their own line, which needs no other signature. It gives a text between 28,224 and 28,561, where the contract had tried no amount.",
+	answer: "The same payday: the composer gets nothing until they correct their line. The others are paid.",
+	hash: second
+});
+var numbers = Array.from({ length: 300 }, (_, i) => ({
+	sheet: 0,
+	row: 30 + i,
+	column: 6,
+	text: `${i}`
+}));
+await composerWrites(`=B20-C14-C15${"+MEDIAN(IF(AND(B4>190*190,B4<200*200),F30:F329,0))*0".repeat(12)}`, numbers);
+report({
+	what: "A calculation that takes too long",
+	about: "The same, with a line so long to calculate between 36,100 and 40,000 that nobody else would get a turn.",
+	answer: "The contract gives up on this line. The others are paid.",
+	hash: await income(10000n, [
+		1e3,
+		0,
+		3600,
+		3600,
+		0
+	])
+});
+await composerWrites("=B20-C14-C15");
+await share("the composer, once their line is correct", [
+	0,
+	0,
+	0,
+	0,
+	3600
+]);
 title("After all this");
-var total = `Received ${dollars(status.received).toLocaleString("en-US")}. Each person earned exactly what the signed file gives.`;
+expect("earned since the beginning", (await earned()).map(dollars), [
+	3840,
+	14400,
+	8064,
+	8064,
+	4032
+]);
+var total = "Once the composer has corrected their line, each person has earned exactly what the first signed file gives for 38,400.";
 say(green(total));
 say(dim(`${EXPLORER}/contract/${schedule.address}`));
 if (process.argv.includes("--save")) {
@@ -315,7 +377,7 @@ if (process.argv.includes("--save")) {
 		"A refused file is written on the ledger with its reason, so there is a transaction to open. \"Not run\" means that the network turned the call down before any ledger, so there is nothing to open.",
 		"",
 		...chapters.flatMap(table),
-		`At the end 10,000 more arrive. ${total}`,
+		`In the last three attempts, 20,000 more arrive. ${total}`,
 		"",
 		"A raise, a trap or another address is not forbidden: it waits, and the signed version keeps paying until the people concerned accept. The change of a note concerns nobody, so it needs no signature.",
 		"",
