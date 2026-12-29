@@ -1,0 +1,10 @@
+[package]
+name = "settlement"
+description = "Who gets how much now, given what the schedule says and what was already paid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+doctest = false
