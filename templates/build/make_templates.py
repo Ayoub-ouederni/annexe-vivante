@@ -152,7 +152,7 @@ def film_full(people):
     s.line(18, "Public film fund", "3rd: equal footing with premium, then profit",
            "=ROUND(MIN(B25,B26)*B10/(B10+B11),2)+ROUND(B27*B13*B10/(B10+B11),2)", people["investors"])
     s.line(19, "Private investor", "3rd: equal footing with premium, then profit",
-           "=ROUND(MIN(B25,B26)*B11/(B10+B11),2)+ROUND(B27*B13*B11/(B10+B11),2)", people["director"])
+           "=MIN(ROUND(MIN(B25,B26)*B11/(B10+B11),2)+ROUND(B27*B13*B11/(B10+B11),2),B25-C18)", people["director"])
     s.line(20, "Production company", "4th: the rest of net profit", "=B4-SUM(C16:C19)", people["composer"])
     s.put("A22", "Check", bold=True)
     s.put("A23", "Sum of all payees")
