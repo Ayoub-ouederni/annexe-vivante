@@ -1,4 +1,4 @@
-// Every transaction of this page, with a link to check it elsewhere.
+// Every transaction of this page, the last one first, with a link to check it elsewhere.
 
 import { useState } from 'preact/hooks';
 import { EXPLORER } from '../lib/network';

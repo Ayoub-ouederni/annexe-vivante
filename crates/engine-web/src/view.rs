@@ -53,17 +53,20 @@ fn grid(workbook: &Workbook) -> Json {
 
 /// The cells of a file, then its schedule or the reason it has none.
 ///
-/// `received` is the money the contract has received, in units: a schedule that cannot share
-/// it is refused, as the contract does.
+/// `received` is the money the contract has received, in units. A schedule that cannot share
+/// it has both: the contract refuses it as a new version, but an old one may be active.
 pub fn read(file: &[u8], received: i128) -> Json {
     let workbook = match Workbook::read(file) {
         Ok(workbook) => workbook,
         Err(problem) => return Json::Object(alloc::vec![("refused", refusal(&problem))]),
     };
     let mut fields = alloc::vec![("grid", grid(&workbook))];
-    match Schedule::check(workbook).and_then(|schedule| schedule.try_total(received).map(|_| schedule)) {
-        Ok(schedule) => fields.push(("schedule", describe(&schedule))),
-        Err(problem) => fields.push(("refused", refusal(&problem))),
+    let checked = Schedule::check(workbook);
+    if let Ok(schedule) = &checked {
+        fields.push(("schedule", describe(schedule)));
+    }
+    if let Err(problem) = checked.and_then(|schedule| schedule.try_total(received)) {
+        fields.push(("refused", refusal(&problem)));
     }
     Json::Object(fields)
 }
@@ -93,26 +96,23 @@ struct Share<'a> {
     due: i128,
 }
 
-/// The share of each person. Several lines for the same address are added up.
-fn shares(schedule: &Schedule, total: i128) -> Option<Vec<Share<'_>>> {
-    let dues = schedule.plan.dues(total);
-    if dues.problem.is_some() {
-        return None;
-    }
+/// The share of each person, as the contract would pay it: a line that breaks gives nothing.
+/// Several lines for the same address are added up.
+fn shares(schedule: &Schedule, total: i128) -> Vec<Share<'_>> {
     let mut shares: Vec<Share> = Vec::new();
-    for (line, due) in schedule.plan.lines.iter().zip(dues.amounts) {
+    for (line, due) in schedule.plan.lines.iter().zip(schedule.plan.dues(total).amounts) {
         match shares.iter_mut().find(|share| share.address == line.address) {
             Some(share) => share.due += due,
             None => shares.push(Share { name: &line.name, address: &line.address, due }),
         }
     }
-    Some(shares)
+    shares
 }
 
 /// What each person must have received for some total.
 pub fn dues(file: &[u8], total: i128) -> Option<Json> {
     let schedule = Schedule::read(file).ok()?;
-    let shares = shares(&schedule, total)?.into_iter().map(|share| {
+    let shares = shares(&schedule, total).into_iter().map(|share| {
         Json::Object(alloc::vec![
             ("name", share.name.into()),
             ("address", share.address.into()),
@@ -135,7 +135,7 @@ pub fn compare(old: &[u8], new: &[u8], total: i128) -> Option<Json> {
             ("after", change.after.as_slice().into()),
         ])
     });
-    let (old_shares, new_shares) = (shares(&old, total)?, shares(&new, total)?);
+    let (old_shares, new_shares) = (shares(&old, total), shares(&new, total));
     let due = |shares: &[Share], address: &[u8]| {
         shares.iter().find(|share| share.address == address).map_or(0, |share| share.due)
     };

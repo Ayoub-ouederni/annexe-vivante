@@ -129,27 +129,30 @@ function OpenDesk(props: Opened) {
     return engine.edit(file, [{ ...total, text: dollars }]) ?? file;
   };
   const live = useMemo(() => withMoney(base), [engine, base, known?.active, received]);
+  // An active version can break for some total. Its people and its cells are still there.
+  const look = (file: Uint8Array): Reading => {
+    const reading = engine.read(file, received);
+    return { ...reading, grid: engine.read(withMoney(file)).grid ?? reading.grid };
+  };
 
   const changes = known?.active ? known.waiting : [];
   const chosen = changes.find(({ hash }) => toHex(hash) === front);
   /** The file as it is, down to the last byte. */
   const original = front === 'draft' && draft ? draft.file : (chosen?.file ?? base);
-  const shown = useMemo(
-    () => (original === base ? live : withMoney(original)),
-    [engine, original, base, live, known?.active, received],
+  const mainReading = useMemo(() => look(base), [engine, base, known?.active, received]);
+  const reading = useMemo(
+    () => (original === base ? mainReading : look(original)),
+    [engine, original, base, mainReading, known?.active, received],
   );
-  const reading = useMemo(() => engine.read(shown), [engine, shown]);
-  const mainReading = useMemo(() => engine.read(live), [engine, live]);
   const total =
     received > 0n ? received : BigInt(Math.round(Number(mainReading.schedule?.totalInFile ?? 0))) * ONE;
 
   const expected: Forecast | null = useMemo(() => {
     if (front === 'draft' && draft) {
-      const known = engine.read(draft.file, received);
-      return forecast(engine, live, draft.file, known, total);
+      return forecast(engine, base, draft.file, engine.read(draft.file, received), total);
     }
     return chosen ? forecast(engine, base, chosen.file, engine.read(chosen.file), total) : null;
-  }, [engine, front, draft, chosen, base, live, received, total]);
+  }, [engine, front, draft, chosen, base, received, total]);
 
   // A tab can disappear when the contract moves on.
   useEffect(() => {
@@ -285,7 +288,7 @@ function OpenDesk(props: Opened) {
     setFront('draft');
     const { grid, refused } = engine.read(file, received);
     const place = grid && refused && locate(grid, refused);
-    const [change] = (grid && engine.compare(live, file, total)?.changes) ?? [];
+    const [change] = (grid && engine.compare(base, file, total)?.changes) ?? [];
     const target = place || (change && grid && locate(grid, change));
     if (target) setSelected(target);
   }
@@ -301,7 +304,8 @@ function OpenDesk(props: Opened) {
     else setProblem('This file is written in a way this page cannot edit. Change it in your spreadsheet.');
   };
 
-  const refusal = expected?.kind === 'refused' ? expected.refusal : undefined;
+  const refusal =
+    expected?.kind === 'refused' ? expected.refusal : front === 'main' ? mainReading.refused : undefined;
   const comparison = expected && 'comparison' in expected ? expected.comparison : undefined;
   const waitingShown = chosen ?? (front === 'main' ? first : undefined);
 
@@ -332,7 +336,7 @@ function OpenDesk(props: Opened) {
     ) : null;
   };
   // What the visitor looks at, unless the contract cannot read it.
-  const explained = reading.schedule && !reading.refused ? { file: shown, reading } : null;
+  const explained = reading.schedule ? { file: original, reading } : null;
 
   const mine = new Set(transactions.map(({ hash }) => hash));
   const past = moments
@@ -428,7 +432,7 @@ function OpenDesk(props: Opened) {
       {mainReading.schedule && (
         <Explain
           engine={engine}
-          file={explained?.file ?? live}
+          file={explained?.file ?? base}
           reading={explained?.reading ?? mainReading}
           received={received}
           proposed={Boolean(known?.active && explained && front !== 'main')}
@@ -436,7 +440,7 @@ function OpenDesk(props: Opened) {
           onLine={setPerson}
         />
       )}
-      <Ledger transactions={[...transactions, ...past]} schedule={schedule} />
+      <Ledger transactions={[...past, ...transactions].reverse()} schedule={schedule} />
     </>
   );
 }

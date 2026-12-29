@@ -101,6 +101,21 @@ fn the_page_and_the_contract_give_the_same_amounts() {
     assert_eq!(compared.matches(r#""before":"8640000000","after":"#).count(), 2, "{compared}");
 }
 
+/// The page of a contract whose active version breaks for the money received.
+#[test]
+fn a_line_that_breaks_is_shown_with_the_others() {
+    let trap = "=IF(AND(B4>168*168,B4<169*169),\"nothing\",B20-C14-C15)";
+    let broken = edit(&template("film"), &[typed("C16", trap)]).unwrap();
+    let before = text(view::read(&broken, 18_400 * ONE));
+    assert!(before.contains(r#""schedule":"#) && !before.contains(r#""refused":"#), "{before}");
+    let now = text(view::read(&broken, 28_400 * ONE));
+    assert!(now.contains(r#""schedule":"#) && now.contains(r#""reason":"due_not_a_number""#), "{now}");
+    let dues = text(view::dues(&broken, 28_400 * ONE).unwrap());
+    assert!(dues.contains(&format!(r#""due":"{}""#, 4_464 * ONE)) && dues.contains(r#""due":"0""#), "{dues}");
+    // The correction is a change like another.
+    assert!(view::compare(&broken, &template("film"), 28_400 * ONE).is_some());
+}
+
 #[test]
 fn an_amount_is_explained_from_the_total_to_the_person() {
     let explained = text(explain::explain(&template("film"), 2, 28_400 * ONE).unwrap());

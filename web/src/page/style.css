@@ -1142,6 +1142,9 @@ small {
   margin-top: 14px;
   max-width: 44ch;
 }
+.ledger button.link {
+  margin-top: 14px;
+}
 .ledger ol {
   border-top: 1px solid var(--rule);
 }
@@ -1152,6 +1155,9 @@ small {
   padding: 10px 4px;
   border-bottom: 1px solid var(--rule);
   text-decoration: none;
+}
+.ledger li code {
+  flex: none;
 }
 .ledger li a:hover {
   background: var(--ground);
@@ -1421,6 +1427,10 @@ small {
   }
   .grid tr > :nth-child(2) {
     left: 38px;
+  }
+  .pencil {
+    padding: 0 4px 0 9px;
+    font-size: 19px;
   }
   .grid td.text.short .value {
     height: auto;

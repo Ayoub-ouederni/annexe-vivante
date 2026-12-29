@@ -371,8 +371,7 @@ function Running(props: Props & { known: Case }) {
     <>
       {status.problem !== null && (
         <p class="problem">
-          {reading.refused ? reasonText(reading.refused) : explainCode(status.problem)}{' '}
-          {reading.refused?.cell && `See ${reading.refused.cell}. `}
+          {explainCode(status.problem)} {reading.refused?.cell && `See ${reading.refused.cell}. `}
           Until this is corrected, that line may get nothing. The others are paid.
         </p>
       )}

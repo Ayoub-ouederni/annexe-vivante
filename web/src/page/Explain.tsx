@@ -106,8 +106,16 @@ export function Explain({ engine, file, reading, received, proposed, line, onLin
         <p class="answer">
           <i style={{ '--colour': colourOf(who) }} />
           {proposed ? 'With this file, ' : ''}
-          {shortName(payees[who].name)} must have received <b>{formatNumber(due)}</b> since the beginning. The
-          contract pays what is missing.
+          {Number(due) >= 0 ? (
+            <>
+              {shortName(payees[who].name)} must have received <b>{formatNumber(due)}</b> since the beginning.
+              The contract pays what is missing.
+            </>
+          ) : (
+            <>
+              <b>{formatNumber(due)}</b> is not an amount. This line gets nothing until it is corrected.
+            </>
+          )}
         </p>
       </div>
       <div class="picture">

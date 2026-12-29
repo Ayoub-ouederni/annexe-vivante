@@ -116,7 +116,10 @@ export class Engine {
     return new Engine(instance.exports as unknown as Exports);
   }
 
-  /** What the contract would read in a file, for the money it has received. */
+  /**
+   * What the contract would read in a file, for the money it has received. If only this amount
+   * is a problem, the schedule is there too.
+   */
   read(file: Uint8Array, received = 0n): Reading {
     return this.ask<Reading>('read', file, `${received}`)!;
   }

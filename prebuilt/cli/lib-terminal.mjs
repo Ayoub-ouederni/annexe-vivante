@@ -479,7 +479,10 @@ var Engine = class Engine {
 		const { instance } = await WebAssembly.instantiate(wasm, {});
 		return new Engine(instance.exports);
 	}
-	/** What the contract would read in a file, for the money it has received. */
+	/**
+	* What the contract would read in a file, for the money it has received. If only this amount
+	* is a problem, the schedule is there too.
+	*/
 	read(file, received = 0n) {
 		return this.ask("read", file, `${received}`);
 	}
