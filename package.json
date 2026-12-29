@@ -1,0 +1,36 @@
+{
+  "name": "live-schedule",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "A Stellar contract that opens the signed Excel schedule, computes it again and pays everyone.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "play": "node prebuilt/cli/play.mjs",
+    "deploy": "node prebuilt/cli/deploy.mjs",
+    "extend": "node prebuilt/cli/extend.mjs",
+    "dev": "vite",
+    "build": "npm run build:rust && npm run build:page",
+    "build:rust": "sh scripts/build-contract.sh && sh scripts/build-engine.sh && node scripts/write-spec.mjs",
+    "build:page": "tsc && vite build && vite build -c vite.scripts.config.ts",
+    "test": "cargo test --workspace && npm run test:page",
+    "test:page": "vitest run",
+    "format": "prettier --write web scripts *.ts *.json"
+  },
+  "devDependencies": {
+    "@creit.tech/stellar-wallets-kit": "2.8.0",
+    "@playwright/test": "1.66.1",
+    "@preact/preset-vite": "2.10.6",
+    "@stellar/stellar-sdk": "17.5.0",
+    "@types/node": "26.6.12",
+    "preact": "11.3.0",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
