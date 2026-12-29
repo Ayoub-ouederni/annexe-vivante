@@ -38,9 +38,10 @@ fn forty_five_percent_needs_the_three_people_it_touches() {
     );
     assert_eq!(proposal.review.must_sign.iter().collect::<Vec<_>>(), world.people[PRODUCER..]);
     let hash = proposal.review.file_hash;
-    let effects: Vec<_> =
-        world.contract.effects(&hash, &(18_400 * ONE)).iter().map(|e| (e.after - e.before) / ONE).collect();
-    assert_eq!(effects, [0, 0, 108, -72, -36]);
+    let total = 18_400 * ONE;
+    let due = |file: Option<_>| world.contract.preview(&file, &total).iter().map(|s| s.due / ONE).collect::<Vec<_>>();
+    assert_eq!(due(None), [1_840, 14_400, 864, 864, 432]);
+    assert_eq!(due(Some(hash.clone())), [1_840, 14_400, 972, 792, 396]);
 
     // Until the last signature, the old version pays.
     world.contract.sign(&world.one(&world.people[PRODUCER]), &hash);
@@ -49,7 +50,7 @@ fn forty_five_percent_needs_the_three_people_it_touches() {
     assert_eq!(world.balance(&world.people[DIRECTOR]), 864 * ONE);
     assert_eq!(world.contract.status().version, 1);
     assert_eq!(world.contract.sign(&world.one(&world.people[COMPOSER]), &hash), Verdict::Active(2));
-    assert_eq!(world.contract.preview(&(18_400 * ONE)).get(2).unwrap().due, 972 * ONE);
+    assert_eq!(due(None), [1_840, 14_400, 972, 792, 396]);
 }
 
 #[test]
@@ -144,7 +145,7 @@ fn every_wrong_way_has_a_name() {
     let unknown = world.hash(b"unknown");
     assert_eq!(world.contract.try_sign(&world.one(&stranger), &unknown), Err(Ok(Error::NoSuchProposal)));
     assert_eq!(world.contract.try_cancel(&stranger, &unknown), Err(Ok(Error::NoSuchProposal)));
-    assert_eq!(world.contract.try_effects(&unknown, &0), Err(Ok(Error::NoSuchProposal)));
+    assert_eq!(world.contract.try_preview(&Some(unknown), &0), Err(Ok(Error::NoSuchProposal)));
     world.contract.cancel(&world.owner, &hash);
     assert_eq!(sign(&world.people[DIRECTOR]), Error::NoSuchProposal);
 }
@@ -164,8 +165,13 @@ fn a_proposal_dies_of_age_or_when_another_wins() {
     let again = world.waiting(&world.people[DIRECTOR], &other);
     assert_eq!(again.signed, director);
     assert_eq!(world.contract.status().waiting.len(), 1);
-    // Another version becomes active: the old question makes no sense any more.
+    // A note is added, which concerns nobody: the question stays the same.
     assert_eq!(world.propose(&world.owner, &template("film-with-note")), Verdict::Active(2));
+    assert_eq!(world.contract.proposal(&hash), Some(again));
+    assert_eq!(world.contract.status().waiting.len(), 1);
+    // The composer changes their own line: the question makes no sense any more.
+    let own = film_with(&[(COMPOSER_FORMULA, "MAX(0,B20-C14-C15)")]);
+    assert_eq!(world.propose(&world.people[COMPOSER], &own), Verdict::Active(3));
     assert!(world.contract.status().waiting.is_empty());
     assert_eq!(world.contract.try_sign(&producer, &hash), Err(Ok(Error::NoSuchProposal)));
 }

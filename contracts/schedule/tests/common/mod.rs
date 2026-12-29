@@ -19,6 +19,9 @@ pub const PRODUCER: usize = 2;
 pub const DIRECTOR: usize = 3;
 pub const COMPOSER: usize = 4;
 
+/// The formula in C16 of the film.
+pub const COMPOSER_FORMULA: &str = "B20-C14-C15";
+
 pub struct World {
     pub env: Env,
     pub token: Address,

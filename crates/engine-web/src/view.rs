@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use engine::refusal::{cell_name, Position};
 use engine::value::Value;
 use engine::workbook::Workbook;
-use engine::{Party, Refusal, Schedule, Snapshot};
+use engine::{concerned, Refusal, Schedule, Snapshot};
 
 fn units(amount: i128) -> Json {
     alloc::format!("{amount}").as_str().into()
@@ -95,8 +95,12 @@ struct Share<'a> {
 
 /// The share of each person. Several lines for the same address are added up.
 fn shares(schedule: &Schedule, total: i128) -> Option<Vec<Share<'_>>> {
+    let dues = schedule.plan.dues(total);
+    if dues.problem.is_some() {
+        return None;
+    }
     let mut shares: Vec<Share> = Vec::new();
-    for (line, due) in schedule.plan.lines.iter().zip(schedule.plan.dues(total).ok()?) {
+    for (line, due) in schedule.plan.lines.iter().zip(dues.amounts) {
         match shares.iter_mut().find(|share| share.address == line.address) {
             Some(share) => share.due += due,
             None => shares.push(Share { name: &line.name, address: &line.address, due }),
@@ -121,7 +125,8 @@ pub fn dues(file: &[u8], total: i128) -> Option<Json> {
 /// What a new version changes: cells, people who must sign, and amounts for some total.
 pub fn compare(old: &[u8], new: &[u8], total: i128) -> Option<Json> {
     let (old, new) = (Schedule::read(old).ok()?, Schedule::read(new).ok()?);
-    let found = Snapshot::of(&old).changes_to(&Snapshot::of(&new));
+    let [before, after] = [&old, &new].map(|one| Snapshot::new(one, one.plan.parties(&sha256)));
+    let found = before.changes_to(&after);
     let changes = found.list.iter().map(|change| {
         Json::Object(alloc::vec![
             ("sheet", change.sheet.as_slice().into()),
@@ -130,10 +135,6 @@ pub fn compare(old: &[u8], new: &[u8], total: i128) -> Option<Json> {
             ("after", change.after.as_slice().into()),
         ])
     });
-    let (before, after) = (old.plan.parties(&sha256), new.plan.parties(&sha256));
-    let is_new = |party: &&Party| !before.contains(party);
-    let is_gone = |party: &&Party| !after.iter().any(|other| other.address == party.address);
-    let must_sign = after.iter().filter(is_new).chain(before.iter().filter(is_gone));
     let (old_shares, new_shares) = (shares(&old, total)?, shares(&new, total)?);
     let due = |shares: &[Share], address: &[u8]| {
         shares.iter().find(|share| share.address == address).map_or(0, |share| share.due)
@@ -150,7 +151,7 @@ pub fn compare(old: &[u8], new: &[u8], total: i128) -> Option<Json> {
     Some(Json::Object(alloc::vec![
         ("changeCount", Json::Number(found.count as usize)),
         ("changes", changes.collect()),
-        ("mustSign", must_sign.map(|party| party.address.as_slice().into()).collect()),
+        ("mustSign", concerned(&before.people, &after.people).iter().map(|person| person.as_slice().into()).collect()),
         ("effects", effects.collect()),
     ]))
 }

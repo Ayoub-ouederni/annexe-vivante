@@ -123,6 +123,7 @@ fn what_the_eye_cannot_see() {
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" ht="0.0">"#)), "hidden_row Terms!A2");
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" hidden="&#49;">"#)), "hidden_row Terms!A2");
     assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" ht="0.3">"#)), "hidden_row Terms!A2");
+    assert_eq!(with_sheet(|xml| xml.replace(r#"<row r="2">"#, r#"<row r="2" ht="5">"#)), "hidden_row Terms!A2");
     assert_eq!(with_sheet(|xml| format!(r#"<sheetFormatPr zeroHeight="1"/>{xml}"#)), "hidden_row Terms!A1");
     assert_eq!(with_sheet(|xml| format!(r#"<sheetFormatPr defaultColWidth="0"/>{xml}"#)), "hidden_column Terms!A1");
     assert_eq!(
@@ -245,18 +246,6 @@ fn a_calculation_that_would_never_end() {
     assert!(sums(300).starts_with("too_much_work Terms!B"));
 }
 
-/// A small deterministic generator, so that a failure can be replayed.
-struct Dice(u64);
-
-impl Dice {
-    fn below(&mut self, limit: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 as usize % limit
-    }
-}
-
 /// Damages the inside of the parts too: in the packed file, the checksum catches everything.
 #[test]
 fn random_damage_never_crashes_and_never_passes_unseen() {
@@ -293,6 +282,6 @@ fn random_damage_never_crashes_and_never_passes_unseen() {
     // What still passes is a consistent schedule, not a half-read one.
     for schedule in results.iter().flatten() {
         assert!(!schedule.plan.lines.is_empty() && schedule.plan.lines.len() <= reference.plan.lines.len());
-        assert!(schedule.plan.dues(1_000_000_000).is_ok());
+        assert_eq!(schedule.plan.dues(1_000_000_000).problem, None);
     }
 }

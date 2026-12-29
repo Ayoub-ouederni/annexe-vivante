@@ -26,6 +26,7 @@ pub mod formula;
 pub mod limits;
 pub mod number;
 pub mod package;
+pub mod people;
 pub mod program;
 pub mod refusal;
 pub mod schedule;
@@ -33,5 +34,6 @@ pub mod value;
 pub mod workbook;
 
 pub use changes::{Change, Changes, Snapshot};
+pub use people::{concerned, in_turn, Party};
 pub use refusal::{Reason, Refusal};
-pub use schedule::{DueProblem, Party, Plan, Schedule, DECIMALS};
+pub use schedule::{DueProblem, Dues, Plan, Schedule, DECIMALS};

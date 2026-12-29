@@ -3,10 +3,17 @@
 mod common;
 use common::*;
 use engine::refusal::cell_name;
-use engine::{DueProblem, Plan, Schedule};
+use engine::{in_turn, DueProblem, Plan, Reason, Schedule};
+
+/// The amounts, when nothing is wrong with them.
+fn paid(schedule: &Schedule, units: i128) -> Vec<i128> {
+    let dues = schedule.plan.dues(units);
+    assert_eq!(dues.problem, None, "for {units} units");
+    dues.amounts
+}
 
 fn dues(schedule: &Schedule, total: i128) -> Vec<i128> {
-    schedule.plan.dues(total * 10_000_000).unwrap().iter().map(|units| units / 10_000_000).collect()
+    paid(schedule, total * 10_000_000).iter().map(|units| units / 10_000_000).collect()
 }
 
 #[test]
@@ -57,28 +64,96 @@ fn cents_are_cut_down_and_never_created() {
     let schedule = small_with(&[("B2", "0.333333", ""), ("B5", "=B1*B2", "333.333"), ("B7", "=B1-B5-B6", "166.667")])
         .read()
         .unwrap();
-    let dues = schedule.plan.dues(10_000_001).unwrap();
+    let dues = paid(&schedule, 10_000_001);
     assert_eq!(dues, [3_333_330, 6_666_670, 0]);
     assert!(dues.iter().sum::<i128>() <= 10_000_001);
 }
 
+/// Fine for every total tried on arrival, wrong above ten billion: the line that breaks gets
+/// nothing, and the others are paid.
 #[test]
-fn a_problem_that_appears_later_is_reported_not_paid() {
-    // Fine for every total tried on arrival, wrong above ten billion.
-    let schedule = small_with(&[("B7", "=IF(B1>10000000000,-1,B1-B5-B6)", "400")]).read().unwrap();
-    assert_eq!(dues(&schedule, 1_000), [100, 500, 400]);
-    assert_eq!(schedule.plan.dues(20_000_000_000 * 10_000_000), Err(DueProblem::Negative(2, b"-1".to_vec())));
-    assert!(matches!(schedule.plan.dues(i128::MAX), Err(DueProblem::Stuck(_))));
+fn a_line_that_breaks_later_breaks_alone() {
+    const LATER: i128 = 20_000_000_000 * 10_000_000;
+    let broken = |line: Line<'static>| {
+        let schedule = small_with(&[line]).read().unwrap();
+        assert_eq!(dues(&schedule, 1_000), [100, 500, 400]);
+        let dues = schedule.plan.dues(LATER);
+        (dues.amounts.iter().map(|units| units / 10_000_000).collect::<Vec<_>>(), dues.problem.unwrap())
+    };
+    let (commission, loan) = (2_000_000_000, 500);
+    let rest = 18_000_000_000 - loan;
+    let negative = ("B7", "=IF(B1>10000000000,-1,B1-B5-B6)", "400");
+    assert_eq!(broken(negative), (vec![commission, loan, 0], DueProblem::Negative(2, b"-1".to_vec())));
+    let words = ("B7", "=IF(B1>10000000000,\"later\",B1-B5-B6)", "400");
+    assert_eq!(broken(words), (vec![commission, loan, 0], DueProblem::NotANumber(2, b"later".to_vec())));
+    // With ten digits before the point, spreadsheets do not agree on `MOD`. No guess, even
+    // when the formula has a value ready in case of error.
+    let doubt = ("B7", "=B1-B5-B6+0*IFERROR(MOD(B1,7),0)", "400");
+    assert_eq!(broken(doubt), (vec![commission, loan, 0], DueProblem::Stuck(Reason::UnsupportedFormula)));
+    // Too much for everyone: the last line has what is left.
+    let greedy = ("B7", "=IF(B1>10000000000,B1,B1-B5-B6)", "400");
+    assert_eq!(broken(greedy), (vec![commission, loan, rest], DueProblem::TooMuch(b"22000000500".to_vec())));
+    let schedule = small_with(&[]).read().unwrap();
+    let beyond = schedule.plan.dues(i128::MAX);
+    assert_eq!((beyond.amounts, beyond.problem), (vec![0; 3], Some(DueProblem::Stuck(Reason::NumberOutOfRange))));
+}
+
+/// Whoever changed their calculation last is served last.
+#[test]
+fn the_order_of_service_follows_the_signatures() {
+    let change = |old: &Plan, line: Line<'static>| {
+        // Here nobody's line reads the line of somebody else.
+        let apart = [("B6", "=MIN(500,B1*0.9)", "500"), ("B7", "=MAX(0,B1*0.9-500)", "400"), line];
+        let mut plan = small_with(&apart).read().unwrap().plan;
+        plan.serve(&in_turn(&old.parties(&sha256), &plan.parties(&sha256)));
+        assert_eq!(Plan::decode(&plan.encode()).as_ref(), Some(&plan));
+        plan
+    };
+    let order = |plan: &Plan| plan.lines.iter().map(|line| text(&line.name)).collect::<Vec<_>>();
+    let first = change(&small_with(&[]).read().unwrap().plan, ("B5", "=B1*B2", "100"));
+    // Alice did not change. Basil and Chloe did, both at once.
+    assert_eq!(order(&first), ["Alice", "Basil", "Chloe"]);
+    // Alice wants everything above ten billion.
+    let second = change(&first, ("B5", "=IF(B1>10000000000,B1,B1*B2)", "100"));
+    assert_eq!(order(&second), ["Basil", "Chloe", "Alice"]);
+    // She gets what the others leave, which is what she had before.
+    let amounts = second.dues(20_000_000_000 * 10_000_000).amounts;
+    assert_eq!(
+        amounts.iter().map(|units| units / 10_000_000).collect::<Vec<_>>(),
+        [500, 17_999_999_500, 2_000_000_000]
+    );
+    // She takes it back, and stays last. When nobody changes, everybody keeps their place.
+    let third = change(&second, ("B5", "=B1*B2", "100"));
+    assert_eq!(order(&third), ["Basil", "Chloe", "Alice"]);
+    assert_eq!(order(&change(&third, ("B5", "=B1*0.1", "100"))), ["Basil", "Chloe", "Alice"]);
+    assert_eq!(order(&change(&third, ("B6", "=MIN(400,B1*0.9)", "400"))), ["Chloe", "Alice", "Basil"]);
+}
+
+/// Real money does not come in whole cents: a swap or an interest leaves seven decimals.
+#[test]
+fn the_templates_share_any_amount() {
+    let mut dice = Dice(0x5eed);
+    for name in ["film.xlsx", "film-45-percent.xlsx", "template-film.xlsx", "template-label.xlsx"] {
+        let schedule = Schedule::read(&template(name)).unwrap();
+        for i in 0..3_000 {
+            let most: usize = [100_000, 25_000, 220_000][i % 3] * 10_000_000;
+            let total = 1 + dice.below(most) as i128;
+            let shared: i128 = paid(&schedule, total).iter().sum();
+            // Every template gives everything to somebody. Only units are lost in the cuts.
+            assert!(total - shared < 10, "{name}: {shared} out of {total}");
+        }
+    }
 }
 
 #[test]
 fn the_layout_is_free() {
-    // Table on another sheet, columns in another order, extra columns, capitals and spaces.
+    // Table on another sheet, columns in another order, extra columns, capitals, spaces and
+    // a space that is not one.
     let table = [
         ("B2", " STELLAR address ", ""),
         ("C2", "Notes", ""),
         ("D2", "PAYEE", ""),
-        ("E2", "due TO date", ""),
+        ("E2", "due\u{a0}TO date:", ""),
         ("B3", ALICE, ""),
         ("C3", "hello", ""),
         ("D3", "Alice", ""),

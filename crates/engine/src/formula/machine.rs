@@ -30,26 +30,42 @@ pub struct Machine<'a> {
     /// One value per cell. Formula cells not computed yet are `Empty`, which the order of
     /// calculation makes impossible to observe.
     results: &'a [Value],
-    /// Work done so far, see [`limits::WORK`].
+    /// Work done so far, and the most it may do. See [`limits::WORK`].
     work: Cell<u32>,
+    most: u32,
+    /// Whether it read a cell that has no answer. No function may hide that.
+    lost: Cell<bool>,
 }
 
 impl<'a> Machine<'a> {
-    pub fn new(cells: &'a Cells, results: &'a [Value]) -> Self {
-        Machine { cells, results, work: Cell::new(0) }
+    pub fn new(cells: &'a Cells, results: &'a [Value], most: u32) -> Self {
+        Machine { cells, results, work: Cell::new(0), most, lost: Cell::new(false) }
     }
 
     pub fn work(&self) -> u32 {
         self.work.get()
     }
 
-    pub fn spend(&self, work: u32) {
+    /// Counts some work. `false` once there was too much of it: time to stop.
+    pub fn spend(&self, work: u32) -> bool {
         self.work.set(self.work.get().saturating_add(work));
+        self.work.get() <= self.most
     }
 
+    /// The result of a formula, or "unsupported" if it asks for too much work or reads a
+    /// cell that is unsupported itself.
     pub fn run(&self, formula: &[Op]) -> Value {
+        if self.spend(formula.len() as u32 * price::STEP) {
+            let value = self.compute(formula);
+            if self.spend(0) && !self.lost.get() {
+                return value;
+            }
+        }
+        Value::Error(Error::Unsupported)
+    }
+
+    fn compute(&self, formula: &[Op]) -> Value {
         let mut stack: Vec<Item> = Vec::with_capacity(8);
-        self.spend(formula.len() as u32 * price::STEP);
         for (i, op) in formula.iter().enumerate() {
             let result = match op {
                 Op::Area(area, _) => Item::Area(*area),
@@ -148,26 +164,31 @@ impl<'a> Machine<'a> {
     pub fn cell(&self, sheet: u16, row: u32, column: u32) -> &'a Value {
         const EMPTY: &Value = &Value::Empty;
         let value = self.cells.find(sheet, row, column).and_then(|i| self.results.get(i)).unwrap_or(EMPTY);
-        self.spend(cost(value));
+        self.look(value);
         value
     }
 
-    /// Shows every non-empty cell of an area, in reading order, until `see` returns `false`.
+    /// Counts the work of looking at a value. Comparing long texts takes time.
+    fn look(&self, value: &Value) -> bool {
+        let text = match value {
+            Value::Text(text) => text.len() as u32 / 4 * price::FOUR_TEXT_BYTES,
+            Value::Error(Error::Unsupported) => {
+                self.lost.set(true);
+                0
+            }
+            _ => 0,
+        };
+        self.spend(price::STEP + text)
+    }
+
+    /// Shows every non-empty cell of an area, in reading order, until `see` returns `false`
+    /// or the work allowed is done.
     pub fn visit(&self, area: &Area, see: &mut dyn FnMut(u32, u32, &'a Value) -> bool) {
         self.cells.each(area, &mut |i| {
             let at = self.cells.position(i);
             let value = &self.results[i];
-            self.spend(cost(value));
-            value.is_empty() || see(at.row - area.first_row, at.column - area.first_column, value)
+            self.look(value) && (value.is_empty() || see(at.row - area.first_row, at.column - area.first_column, value))
         });
-    }
-}
-
-/// The work to look at a value. Comparing long texts takes time.
-fn cost(value: &Value) -> u32 {
-    match value {
-        Value::Text(text) => price::STEP + text.len() as u32 / 4 * price::FOUR_TEXT_BYTES,
-        _ => price::STEP,
     }
 }
 

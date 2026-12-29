@@ -6,23 +6,25 @@ use crate::fingerprint::{fingerprints, Hash, Hasher};
 use crate::formula::{compile, Op};
 use crate::limits;
 use crate::number::Number;
-use crate::program::{Cells, Content, Program, Stuck};
+use crate::people::Party;
+use crate::program::{Cells, Content, Program, Run, Stuck};
 use crate::refusal::{Position, Reason, Refusal, Text};
 use crate::value::Value;
 use crate::workbook::{SourceCell, Workbook};
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 
 /// Decimals of a Stellar asset.
 pub const DECIMALS: u32 = 7;
-/// Rounding to the cent on several lines may add up to a little more than the total:
-/// one cent per payee is forgiven, and the contract never pays money it does not have.
+/// Rounding to the cent on several lines may add up to a little more than the total, and
+/// leave a little less than nothing for the last one: one cent per payee is forgiven.
 const CENT: i128 = 100_000;
 const PLAN_VERSION: u8 = 1;
 
-const TOTAL_LABEL: &[u8] = b"total received to date";
+// As `label` reads them.
+const TOTAL_LABEL: &[u8] = b"totalreceivedtodate";
 const PAYEE_HEADER: &[u8] = b"payee";
-const DUE_HEADER: &[u8] = b"due to date";
-const ADDRESS_HEADER: &[u8] = b"stellar address";
+const DUE_HEADER: &[u8] = b"duetodate";
+const ADDRESS_HEADER: &[u8] = b"stellaraddress";
 
 /// One row of the payee table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,7 @@ pub struct Line {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub program: Program,
+    /// In the order of the sheet at first. See [`Plan::serve`].
     pub lines: Vec<Line>,
 }
 
@@ -52,13 +55,6 @@ pub struct Schedule {
     pub address_at: Vec<Position>,
     /// How many formulas were recomputed and compared.
     pub formulas: u32,
-}
-
-/// Someone who gets paid, whatever the number of lines in their name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Party {
-    pub address: Address,
-    pub fingerprint: Hash,
 }
 
 /// Where things are on the sheets.
@@ -87,7 +83,8 @@ impl Schedule {
         if let Some(i) = with_total.cells.find(layout.total_at.sheet, layout.total_at.row, layout.total_at.column) {
             with_total.contents[i] = Content::Total;
         }
-        with_total.fold(values);
+        let budget = limits::WORK - work;
+        let links = with_total.fold(values, budget).map_err(|stuck| refuse_formula(&workbook, stuck))?;
         let roots: Vec<usize> = layout.lines.iter().map(|row| row.due).collect();
         let due_at: Vec<Position> = roots.iter().map(|i| with_total.cells.position(*i)).collect();
         let address_at = layout.lines.iter().map(|row| row.address_at).collect();
@@ -95,7 +92,7 @@ impl Schedule {
         let lines =
             layout.lines.into_iter().zip(dues).map(|(row, due)| Line { name: row.name, address: row.address, due });
         let plan = Plan { program, lines: lines.collect() };
-        try_totals(&workbook, &plan, &due_at, layout.total, limits::WORK - work)?;
+        try_totals(&workbook, &plan, &due_at, layout.total, budget - links)?;
         let formulas = workbook.cells.iter().filter(|cell| cell.formula.is_some()).count() as u32;
         Ok(Schedule {
             workbook,
@@ -135,18 +132,22 @@ pub fn verify(workbook: &Workbook, most: u32) -> Result<Verified, Refusal> {
     }
     let cells = Cells::new(workbook.cells.iter().map(|cell| cell.at).collect());
     let stuck = |stuck: Stuck| refuse_formula(workbook, stuck);
-    let program = Program::new(cells, contents).map_err(stuck)?;
+    let mut program = Program { cells, contents, order: Vec::new() };
+    let links = program.sort(&[], budget).map_err(stuck)?;
     let is_calculated = |i: &u32| workbook.cells.get(*i as usize).is_some_and(|cell| !cell.stored.is_empty());
     if !program.order.is_empty() && !program.order.iter().any(is_calculated) {
         return Err(Reason::NeverCalculated.into());
     }
-    let run = program.run(Number::ZERO, budget).map_err(stuck)?;
+    let run = program.run(Number::ZERO, budget - links);
+    if let Some(problem) = run.stuck {
+        return Err(stuck(problem));
+    }
     for (cell, value) in workbook.cells.iter().zip(&run.values) {
         if cell.formula.is_some() {
             compare(workbook, cell, value)?;
         }
     }
-    Ok(Verified { program, values: run.values, work: workbook.work + run.work })
+    Ok(Verified { program, values: run.values, work: workbook.work + links + run.work })
 }
 
 #[inline(never)]
@@ -177,10 +178,13 @@ fn refuse_formula(workbook: &Workbook, stuck: Stuck) -> Refusal {
     }
 }
 
-/// The text of a typed cell, trimmed and in lower case.
+/// The letters and digits of a typed text, in lower case. Two labels that look the same, with
+/// an invisible character in one of them, have to be the same.
 fn label(value: &Value) -> Option<Text> {
     match value {
-        Value::Text(text) => Some(text.trim_ascii().to_ascii_lowercase()),
+        Value::Text(text) => {
+            Some(text.iter().filter(|c| c.is_ascii_alphanumeric()).map(u8::to_ascii_lowercase).collect())
+        }
         _ => None,
     }
 }
@@ -312,13 +316,26 @@ fn try_total(
     total: Number,
     budget: u32,
 ) -> Result<u32, Refusal> {
-    let run =
-        plan.program.run(total, budget.min(limits::WORK_PER_TOTAL)).map_err(|stuck| refuse_formula(workbook, stuck))?;
-    plan.read_dues(&run.values, total).map_err(|problem| problem.locate(workbook, due_at, total))?;
-    Ok(run.work)
+    let run = plan.program.run(total, budget.min(limits::WORK_PER_TOTAL));
+    if let Some(stuck) = run.stuck {
+        return Err(refuse_formula(workbook, stuck));
+    }
+    match plan.read_dues(&run, total).problem {
+        Some(problem) => Err(problem.locate(workbook, due_at, total)),
+        None => Ok(run.work),
+    }
 }
 
-/// Why a plan has no usable answer for some total.
+/// What each line gives for some total.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dues {
+    /// In units of the asset. Together they never exceed the total.
+    pub amounts: Vec<i128>,
+    /// The first thing that is wrong, if any. The amounts are what can still be paid.
+    pub problem: Option<DueProblem>,
+}
+
+/// What is wrong with a plan for some total.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DueProblem {
     /// The line does not give a number: the value it gives instead.
@@ -355,35 +372,66 @@ impl DueProblem {
 
 impl Plan {
     /// What each line must have received in total, in units of the asset.
-    pub fn dues(&self, total: i128) -> Result<Vec<i128>, DueProblem> {
-        let number = Number::from_units(total, DECIMALS).ok_or(DueProblem::Stuck(Reason::NumberOutOfRange))?;
-        let run =
-            self.program.run(number, limits::WORK_WHEN_PAYING).map_err(|stuck| DueProblem::Stuck(stuck.reason))?;
-        self.read_dues(&run.values, number)
+    ///
+    /// The checks made on a file try some totals, not all of them: a formula can still fail
+    /// later, on purpose or not. Each line stands alone then. The one that gives no usable
+    /// amount gets nothing, and when they promise more than the total, the last ones wait.
+    /// So nobody can stop the pay of the others by changing their own line.
+    pub fn dues(&self, total: i128) -> Dues {
+        match Number::from_units(total, DECIMALS) {
+            Some(number) => self.read_dues(&self.program.run(number, limits::WORK_WHEN_PAYING), number),
+            None => {
+                Dues { amounts: vec![0; self.lines.len()], problem: Some(DueProblem::Stuck(Reason::NumberOutOfRange)) }
+            }
+        }
     }
 
-    fn read_dues(&self, values: &[Value], total: Number) -> Result<Vec<i128>, DueProblem> {
-        let mut dues = Vec::with_capacity(self.lines.len());
-        let mut sum = 0i128;
+    fn read_dues(&self, run: &Run, total: Number) -> Dues {
+        let mut amounts = Vec::with_capacity(self.lines.len());
+        let mut problem = run.stuck.map(|stuck| DueProblem::Stuck(stuck.reason));
         for (i, line) in self.lines.iter().enumerate() {
-            let value = &values[line.due];
+            let value = &run.values[line.due];
             let units = match value {
                 Value::Number(number) => number.to_units(DECIMALS),
                 _ => None,
             };
-            let units = units.ok_or_else(|| DueProblem::NotANumber(i, value.display()))?;
-            if units < 0 {
-                return Err(DueProblem::Negative(i, value.display()));
+            if problem.is_none() {
+                problem = match units {
+                    None => Some(DueProblem::NotANumber(i, value.display())),
+                    Some(units) if units < -CENT => Some(DueProblem::Negative(i, value.display())),
+                    _ => None,
+                };
             }
-            sum = sum.saturating_add(units);
-            dues.push(units);
+            amounts.push(units.unwrap_or(0).max(0));
         }
-        let allowed = total.to_units(DECIMALS).unwrap_or(0).saturating_add(CENT * self.lines.len() as i128);
-        if sum > allowed {
+        let sum = amounts.iter().fold(0i128, |sum, units| sum.saturating_add(*units));
+        let mut left = total.to_units(DECIMALS).unwrap_or(0);
+        if problem.is_none() && sum > left.saturating_add(CENT * self.lines.len() as i128) {
             let shown = Number::from_units(sum, DECIMALS).map_or_else(Text::new, |n| Value::Number(n).display());
-            return Err(DueProblem::TooMuch(shown));
+            problem = Some(DueProblem::TooMuch(shown));
         }
-        Ok(dues)
+        for amount in &mut amounts {
+            *amount = (*amount).min(left);
+            left -= *amount;
+        }
+        Dues { amounts, problem }
+    }
+
+    /// Puts the lines in the order of `people`, see [`crate::people::in_turn`]. Their formulas
+    /// are calculated in this order too, before any other can use up the work allowed.
+    pub fn serve(&mut self, people: &[Party]) {
+        let mut places: Vec<usize> = Vec::with_capacity(self.lines.len());
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for line in core::mem::take(&mut self.lines) {
+            let place = people.iter().take_while(|party| party.address != line.address).count();
+            let at = places.partition_point(|before| *before <= place);
+            places.insert(at, place);
+            lines.insert(at, line);
+        }
+        self.lines = lines;
+        let first: Vec<usize> = self.lines.iter().map(|line| line.due).collect();
+        // It was sorted once already: this cannot fail.
+        let _ = self.program.sort(&first, limits::WORK);
     }
 
     /// The people of the plan, in order of appearance, each with one fingerprint for all

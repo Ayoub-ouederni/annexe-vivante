@@ -253,8 +253,9 @@ fn count_all(m: &Machine, a: &[Item]) -> Item {
 
 fn sorted(m: &Machine, a: &[Item]) -> Result<Vec<Number>, Error> {
     let mut all = numbers(m, a)?;
-    m.spend(all.len() as u32 * 4 * price::STEP);
-    sort(&mut all);
+    if m.spend(all.len() as u32 * 4 * price::STEP) {
+        sort(&mut all);
+    }
     Ok(all)
 }
 

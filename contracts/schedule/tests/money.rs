@@ -150,7 +150,8 @@ fn the_contract_cannot_be_its_own_payee() {
 #[test]
 fn reading_costs_nothing_and_changes_nothing() {
     let world = World::signed();
-    let shares: Vec<i128> = world.contract.preview(&(28_400 * ONE)).iter().map(|share| share.due / ONE).collect();
+    let shares: Vec<i128> =
+        world.contract.preview(&None, &(28_400 * ONE)).iter().map(|share| share.due / ONE).collect();
     assert_eq!(shares, [2_840, 14_400, 4_464, 4_464, 2_232]);
     world.income(18_400 * ONE);
     let status = world.check_books();
@@ -158,7 +159,41 @@ fn reading_costs_nothing_and_changes_nothing() {
     assert_eq!((status.paid, status.available), (0, 18_400 * ONE));
 }
 
-/// A formula that breaks for one total blocks the payments of that total, and nothing else.
+/// The composer changes their own line, alone, so that it breaks for some totals only. None
+/// of the totals tried on arrival is among them.
+#[test]
+fn nobody_can_stop_the_pay_of_the_others() {
+    let traps = [
+        // Everything for the composer, then a text, then less than nothing.
+        ("IF(AND(B4&gt;175*175,B4&lt;300*300),B4,B20-C14-C15)", Error::PaysTooMuch, 4_752),
+        ("IF(AND(B4&gt;175*175,B4&lt;300*300),\"no\",B20-C14-C15)", Error::DueNotANumber, 2_232),
+        ("IF(AND(B4&gt;175*175,B4&lt;300*300),0-B4,B20-C14-C15)", Error::DueNegative, 2_232),
+    ];
+    for (trap, problem, composer) in traps {
+        let world = World::new();
+        world.people.iter().for_each(|person| world.trust(person));
+        world.start();
+        let film = film_with(&[(COMPOSER_FORMULA, trap)]);
+        assert_eq!(world.propose(&world.people[COMPOSER], &film), Verdict::Active(2));
+        world.income(28_400 * ONE);
+        world.contract.distribute();
+        assert_eq!(world.balances(), whole([2_840, 14_400, 4_464, 4_464, 2_232]));
+        world.income(14_000 * ONE);
+        assert_eq!(world.contract.status().problem, Some(problem as u32));
+        assert_eq!(world.contract.try_preview(&None, &(42_400 * ONE)), Err(Ok(problem)));
+        world.contract.distribute();
+        // Nobody else sees a difference.
+        assert_eq!(world.balances(), whole([4_240, 14_400, 9_504, 9_504, composer]));
+        // Outside of the trap, everything is as it was.
+        world.income(50_000 * ONE);
+        assert_eq!(world.contract.status().problem, None);
+        world.contract.distribute();
+        assert_eq!(world.balances(), whole([9_240, 14_400, 27_504, 27_504, 13_752]));
+        world.check_books();
+    }
+}
+
+/// A shared calculation that breaks stops the people who signed it, and nobody else.
 #[test]
 fn a_calculation_that_fails_later_keeps_the_money_safe() {
     let world = World::signed();
@@ -168,10 +203,11 @@ fn a_calculation_that_fails_later_keeps_the_money_safe() {
     let proposal = world.waiting(&world.owner, &file);
     world.contract.sign(&proposal.review.must_sign, &proposal.review.file_hash);
     world.income(500_000_000 * ONE);
-    assert_eq!(world.contract.try_distribute(), Err(Ok(Error::DueNotANumber)));
+    world.contract.distribute();
+    assert_eq!(world.balances(), whole([50_000_000, 14_400, 0, 0, 0]));
     let status = world.contract.status();
     assert_eq!(status.problem, Some(Error::DueNotANumber as u32));
-    assert_eq!((status.received, status.paid, status.held), (500_000_000 * ONE, 0, 0));
+    assert_eq!((status.received, status.paid, status.held), (500_000_000 * ONE, 50_014_400 * ONE, 0));
     // Now that the money is there, a file with the same flaw is refused.
     let same_flaw = film_with(&[("MAX(0,B4-C12-C13)", trap), ("<v>0.1</v>", "<v>0.10</v>")]);
     assert_eq!(
@@ -181,8 +217,8 @@ fn a_calculation_that_fails_later_keeps_the_money_safe() {
     // A corrected version can still be signed, and the money moves.
     let proposal = world.waiting(&world.owner, &template("film"));
     world.contract.sign(&proposal.review.must_sign, &proposal.review.file_hash);
-    assert_eq!(world.contract.distribute().len(), 5);
-    world.check_books();
+    assert_eq!(world.contract.distribute().len(), 3);
+    assert_eq!(world.check_books().available, 0);
 }
 
 struct Dice(u64);

@@ -14,6 +14,9 @@ use crate::value::{Error, Value};
 use alloc::vec::Vec;
 use core::ops::RangeInclusive;
 
+/// Under this height, in points, no text can be read.
+const LEAST_HEIGHT: i64 = 6;
+
 /// A cell as the file describes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceCell {
@@ -314,8 +317,8 @@ impl<'a> SheetReader<'a> {
                 Event::Open(element) if element.name == b"sheetFormatPr" && !described => {
                     described = true;
                     hiding.other_rows =
-                        element.flag(b"zeroHeight") || is_too_thin(element.attribute(b"defaultRowHeight"));
-                    hiding.other_columns = is_too_thin(element.attribute(b"defaultColWidth"));
+                        element.flag(b"zeroHeight") || is_under(LEAST_HEIGHT, element.attribute(b"defaultRowHeight"));
+                    hiding.other_columns = is_under(1, element.attribute(b"defaultColWidth"));
                 }
                 Event::Open(element) if element.name == b"cols" => described = true,
                 Event::Open(element) if element.name == b"sheetFormatPr" => {
@@ -323,7 +326,7 @@ impl<'a> SheetReader<'a> {
                 }
                 Event::Open(element) if element.name == b"col" => {
                     let range = element.number(b"min").zip(element.number(b"max")).ok_or(Reason::XmlDamaged)?;
-                    let hidden = element.flag(b"hidden") || is_too_thin(element.attribute(b"width"));
+                    let hidden = element.flag(b"hidden") || is_under(1, element.attribute(b"width"));
                     if !hiding.add_columns(range.0..=range.1, hidden) {
                         return Err(Refusal::new(Reason::FileTooLarge).in_sheet(self.name));
                     }
@@ -426,7 +429,7 @@ impl<'a> SheetReader<'a> {
             }
         }
         let height = element.attribute(b"ht");
-        let hidden = element.flag(b"hidden") || is_too_thin(height) || height.is_none() && hiding.other_rows;
+        let hidden = element.flag(b"hidden") || is_under(LEAST_HEIGHT, height) || height.is_none() && hiding.other_rows;
         if let Some(cell) = cells.get(first_cell).filter(|_| hidden) {
             return Err(self.refuse(Reason::HiddenRow, row, cell.at.column));
         }
@@ -595,8 +598,8 @@ impl Hiding {
     }
 }
 
-/// A height under one point, or a width under one character, shows nothing.
+/// Whether a height in points, or a width in characters, is too small to show anything.
 #[inline(never)]
-fn is_too_thin(size: Option<&[u8]>) -> bool {
-    size.is_some_and(|text| Number::parse(text).is_none_or(|size| size.less_than(Number::ONE)))
+fn is_under(least: i64, size: Option<&[u8]>) -> bool {
+    size.is_some_and(|text| Number::parse(text).is_none_or(|size| size.less_than(Number::from_int(least))))
 }

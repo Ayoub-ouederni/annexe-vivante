@@ -68,9 +68,10 @@ fn result(formula: &str) -> String {
     };
     *contents.last_mut().unwrap() = Content::Formula(ops);
     let program = Program::new(Cells::new(positions), contents).unwrap();
-    match program.run(Number::ZERO, 10_000) {
-        Ok(run) => String::from_utf8(run.values.last().unwrap().display()).unwrap(),
-        Err(stuck) => stuck.reason.name().into(),
+    let run = program.run(Number::ZERO, 10_000);
+    match run.stuck {
+        None => String::from_utf8(run.values.last().unwrap().display()).unwrap(),
+        Some(stuck) => stuck.reason.name().into(),
     }
 }
 

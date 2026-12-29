@@ -3,7 +3,7 @@
 use engine::formula::compile;
 use engine::limits;
 use engine::number::Number;
-use engine::program::{Cells, Content, Program};
+use engine::program::{Cells, Content, Program, Run};
 use engine::schedule::{verify, Schedule};
 use engine::value::Value;
 use engine::workbook::Workbook;
@@ -48,9 +48,9 @@ fn recompute(workbook: &Workbook, differences: &mut Vec<String>) -> Count {
     let cells = Cells::new(workbook.cells.iter().map(|cell| cell.at).collect());
     let values = loop {
         let program = Program::new(cells.clone(), contents.clone());
-        let stuck = match program.and_then(|program| program.run(Number::ZERO, u32::MAX)) {
-            Ok(run) => break run.values,
-            Err(stuck) => stuck,
+        let stuck = match program.map(|program| program.run(Number::ZERO, u32::MAX)) {
+            Ok(Run { values, stuck: None, .. }) => break values,
+            Ok(Run { stuck: Some(stuck), .. }) | Err(stuck) => stuck,
         };
         let i = workbook.cells.iter().position(|cell| cell.at == stuck.at).unwrap();
         refused[i] = true;

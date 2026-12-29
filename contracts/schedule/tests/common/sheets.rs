@@ -32,7 +32,7 @@ fn column(i: usize) -> String {
     }
 }
 
-pub const SHAPES: [Shape; 16] = [
+pub const SHAPES: [Shape; 17] = [
     ("typed numbers, as Excel writes them", |n, _| Sheet {
         dues: half(),
         rows: (0..n).map(|i| format!(r#"<row r="{{row}}"><c r="E{{row}}"><v>{i}</v></c></row>"#)).collect(),
@@ -101,6 +101,20 @@ pub const SHAPES: [Shape; 16] = [
             .collect(),
         ..Default::default()
     }),
+    ("cells that a condition leaves out", |n, first| Sheet {
+        dues: vec![
+            (
+                format!(
+                    "B$1/10{}",
+                    format!("+SUM(IF(B$1>30000*30000,E${}:E${},0))", first + 10, first + 109).repeat(n / 100)
+                ),
+                "1000".into()
+            );
+            8
+        ],
+        rows: vec![r#"<row r="{row}"><c r="E{row}"><v>1</v></c></row>"#.into(); 100],
+        ..Default::default()
+    }),
     ("long labels to compare", |n, first| Sheet {
         dues: vec![
             (
@@ -112,7 +126,7 @@ pub const SHAPES: [Shape; 16] = [
         rows: (0..n)
             .map(|_| r#"<row r="{row}"><c r="E{row}" t="s"><v>0</v></c><c r="F{row}"><v>1</v></c></row>"#.into())
             .collect(),
-        strings: format!("<si><t>{}</t></si>", "Recoupable expense ".repeat(12)),
+        strings: format!("<si><t>{}</t></si>", "Recoupable expense ".repeat(8)),
         ..Default::default()
     }),
     ("long formulas", |n, _| Sheet {
@@ -166,6 +180,16 @@ pub const SHAPES: [Shape; 16] = [
         ..Default::default()
     }),
 ];
+
+/// Two people, their formulas, and `n` numbers in E10 and below.
+pub fn two_people(formulas: &[&str; 2], n: usize) -> Vec<u8> {
+    let sheet = Sheet {
+        dues: formulas.iter().zip(["2500", "7500"]).map(|(due, result)| ((*due).into(), result.into())).collect(),
+        rows: vec![r#"<row r="{row}"><c r="E{row}"><v>1</v></c></row>"#.into(); n + 1],
+        ..Default::default()
+    };
+    sheet.file(5)
+}
 
 /// Forty people and long clauses. With another `n`, every cell and every share is different.
 pub fn everything(n: usize) -> Vec<u8> {

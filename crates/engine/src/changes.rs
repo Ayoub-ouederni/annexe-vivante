@@ -1,10 +1,11 @@
 //! Which cells differ between two versions of a file.
 //!
 //! This is the list people read. What decides who must sign is not this list but the
-//! fingerprints, see [`crate::fingerprint`].
+//! fingerprints, see [`crate::people`].
 
 use crate::codec::{Decoder, Writer};
 use crate::formula::token::{rewrite, Line};
+use crate::people::Party;
 use crate::refusal::{cell_name, clip, Position, Text};
 use crate::schedule::Schedule;
 use crate::value::Value;
@@ -13,9 +14,11 @@ use alloc::vec::Vec;
 /// Listed changes. The count goes on, the list stops.
 pub const LISTED: usize = 20;
 
-/// What the cells of a version say, without the results: enough to compare with the next one.
+/// What the next version will be compared with: the people, and what the cells say without
+/// their results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
+    pub people: Vec<Party>,
     sheets: Vec<Text>,
     cells: Vec<Written>,
 }
@@ -54,7 +57,7 @@ pub struct Changes {
 }
 
 impl Snapshot {
-    pub fn of(schedule: &Schedule) -> Self {
+    pub fn new(schedule: &Schedule, people: Vec<Party>) -> Self {
         let cells = schedule.workbook.cells.iter().filter(|cell| cell.at != schedule.total_at).map(|cell| {
             let (kind, text) = match (&cell.formula, &cell.stored) {
                 (Some(formula), _) => (Kind::Formula, formula.clone()),
@@ -63,11 +66,16 @@ impl Snapshot {
             };
             Written { at: cell.at, kind, text }
         });
-        Snapshot { sheets: schedule.workbook.names.sheets.clone(), cells: cells.collect() }
+        Snapshot { people, sheets: schedule.workbook.names.sheets.clone(), cells: cells.collect() }
     }
 
     pub fn encode(&self) -> Vec<u8> {
         let mut writer = Writer::default();
+        writer.int(self.people.len() as u32);
+        for party in &self.people {
+            writer.bytes.extend_from_slice(&party.address);
+            writer.bytes.extend_from_slice(&party.fingerprint);
+        }
         writer.int(self.sheets.len() as u32);
         self.sheets.iter().for_each(|name| writer.text(name));
         writer.int(self.cells.len() as u32);
@@ -81,6 +89,11 @@ impl Snapshot {
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Decoder::new(bytes);
+        let mut people = Vec::new();
+        for _ in 0..decoder.int()? {
+            let (address, fingerprint) = (decoder.take(56)?.try_into().ok()?, decoder.take(32)?.try_into().ok()?);
+            people.push(Party { address, fingerprint });
+        }
         let sheets = (0..decoder.int()?).map(|_| decoder.text()).collect::<Option<Vec<Text>>>()?;
         let mut cells = Vec::new();
         for _ in 0..decoder.int()? {
@@ -92,7 +105,7 @@ impl Snapshot {
             };
             cells.push(Written { at, kind, text: decoder.text()? });
         }
-        Some(Snapshot { sheets, cells })
+        Some(Snapshot { people, sheets, cells })
     }
 
     /// What changed from this version to `next`.

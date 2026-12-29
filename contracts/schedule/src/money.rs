@@ -5,7 +5,7 @@ use crate::review::text;
 use crate::store::{address, Account, Store};
 use crate::types::{Error, Held, Payee, Payment, Share, Status};
 use alloc::vec::Vec as List;
-use engine::{DueProblem, Plan};
+use engine::{DueProblem, Dues, Plan};
 use settlement::Position;
 use soroban_sdk::{token::TokenClient, Address, Env, String, Vec};
 
@@ -41,19 +41,21 @@ fn people(env: &Env, plan: &Plan) -> List<Person> {
     people
 }
 
-/// The due amount of each line, as a named error when there is none.
-fn dues(plan: &Plan, total: i128) -> Result<List<i128>, Error> {
-    plan.dues(total).map_err(|problem| match problem {
+fn name(problem: DueProblem) -> Error {
+    match problem {
         DueProblem::NotANumber(..) => Error::DueNotANumber,
         DueProblem::Negative(..) => Error::DueNegative,
         DueProblem::TooMuch(_) => Error::PaysTooMuch,
         DueProblem::Stuck(_) => Error::CalculationStuck,
-    })
+    }
 }
 
 /// What a plan gives to each person for some total.
 pub fn shares(env: &Env, plan: &Plan, total: i128) -> Result<Vec<Share>, Error> {
-    let dues = dues(plan, total)?;
+    let Dues { amounts: dues, problem } = plan.dues(total);
+    if let Some(problem) = problem {
+        return Err(name(problem));
+    }
     let mut shares = Vec::new(env);
     for person in people(env, plan) {
         shares.push_back(Share { due: person.due(&dues), name: person.name, address: person.address });
@@ -72,7 +74,8 @@ fn balance(env: &Env, token: &Address) -> i128 {
     TokenClient::new(env, token).balance(&env.current_contract_address())
 }
 
-/// Pays everyone what the active version owes them now.
+/// Pays everyone what the active version owes them now. A line that gives no usable amount
+/// does not stop the others, see [`Plan::dues`].
 pub fn distribute(env: &Env) -> Result<Vec<Payment>, Error> {
     let store = Store::new(env);
     let plan = store.active_plan().ok_or(Error::NotActiveYet)?;
@@ -81,9 +84,9 @@ pub fn distribute(env: &Env) -> Result<Vec<Payment>, Error> {
     let mut totals = store.totals();
     let present = token.balance(&myself);
     let received = present + totals.paid;
-    let after = dues(&plan, received)?;
-    // Only sets the order of payment. Without it, nobody has priority.
-    let before = dues(&plan, totals.distributed).unwrap_or_else(|_| alloc::vec![0; plan.lines.len()]);
+    let after = plan.dues(received).amounts;
+    // Only sets the order of payment.
+    let before = plan.dues(totals.distributed).amounts;
     let people = people(env, &plan);
     let mut accounts: List<Account> = people.iter().map(|person| store.account(&person.address)).collect();
     let positions: List<Position> = people
@@ -129,13 +132,17 @@ pub fn status(env: &Env) -> Status {
     let mut payees = Vec::new(env);
     let mut problem = None;
     if let Some(plan) = store.active_plan() {
-        let dues = dues(&plan, received).unwrap_or_else(|error| {
-            problem = Some(error as u32);
-            alloc::vec![0; plan.lines.len()]
-        });
+        let dues = plan.dues(received);
+        problem = dues.problem.map(|problem| name(problem) as u32);
         for person in people(env, &plan) {
             let Account { paid, held } = store.account(&person.address);
-            payees.push_back(Payee { due: person.due(&dues), name: person.name, address: person.address, paid, held });
+            payees.push_back(Payee {
+                due: person.due(&dues.amounts),
+                name: person.name,
+                address: person.address,
+                paid,
+                held,
+            });
         }
     }
     let mut waiting = Vec::new(env);

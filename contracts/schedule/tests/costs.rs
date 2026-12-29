@@ -5,7 +5,7 @@
 //! `SAVE_SHEETS=<folder>` keeps the largest sheets, for scripts/measure.ts.
 
 mod common;
-use common::sheets::{everything, somebody, Shape, SHAPES};
+use common::sheets::{everything, somebody, two_people, Shape, SHAPES};
 use common::*;
 use engine::package::Archive;
 use schedule::Verdict;
@@ -85,14 +85,14 @@ fn the_demonstration_is_far_from_the_limits() {
 
 /// The largest size the engine accepts, and what it says one step further.
 fn largest(shape: &Shape) -> (usize, std::string::String) {
-    let refusal = |size: usize| engine::Schedule::read(&(shape.1)(size, 5).file(5)).err();
+    let refusal = |size: usize| engine::Schedule::read(&(shape.1)(size, 6).file(6)).err();
     let (mut fits, mut fails) = (40, 100_000);
     assert_eq!(refusal(fits), None, "{}", shape.0);
     while fails - fits > 1 + fits / 100 {
-        let middle = ((fits * fails) as f64).sqrt() as usize;
-        match refusal(middle.clamp(fits + 1, fails - 1)) {
-            None => fits = middle.max(fits + 1),
-            Some(_) => fails = middle.min(fails - 1),
+        let middle = (((fits * fails) as f64).sqrt() as usize).clamp(fits + 1, fails - 1);
+        match refusal(middle) {
+            None => fits = middle,
+            Some(_) => fails = middle,
         }
     }
     (fits, refusal(fails).unwrap().reason.name().into())
@@ -127,6 +127,41 @@ fn the_longest_answers_fit() {
     measure(&world, &mut table, "status", status);
     let signed = world.contract.sign(&next.review.must_sign, &next.review.file_hash);
     measure(&world, &mut table, "sign the change, forty people", signed);
+    conclude(table);
+}
+
+/// One of two people hides a huge calculation that wakes up for some totals only. The
+/// contract stops it, and the other person is paid within the limits of the network.
+#[test]
+fn a_calculation_cannot_eat_the_time_of_the_others() {
+    let (world, mut table) = (world(), std::string::String::new());
+    let trap = "+MEDIAN(IF(AND(B$1>175*175,B$1<300*300),E10:E309,0))*0".repeat(15);
+    let file = |formula: &str| two_people(&["B$1*0.25", formula], 300);
+    let Verdict::Waiting(first) = world.propose(&world.owner, &file("B$1*0.75")) else { panic!() };
+    world.contract.sign(&first.review.must_sign, &first.review.file_hash);
+    for person in &first.review.must_sign {
+        create_account(&world.env, &person);
+        world.trust(&person);
+    }
+    let [honest, cheat] = [0, 1].map(|i| first.review.must_sign.get(i).unwrap());
+    let trapped = world.propose(&cheat, &file(&format!("B$1*0.75{trap}")));
+    measure(&world, &mut table, "propose the trap", trapped.clone());
+    assert_eq!(trapped, Verdict::Active(2));
+    world.income(20_000 * ONE);
+    let paid = world.contract.distribute();
+    measure(&world, &mut table, "distribute, trap asleep", paid);
+    assert_eq!((world.balance(&honest), world.balance(&cheat)), (5_000 * ONE, 15_000 * ONE));
+    world.income(20_000 * ONE);
+    let paid = world.contract.distribute();
+    measure(&world, &mut table, "distribute, trap awake", paid);
+    let status = world.contract.status();
+    assert_eq!(status.problem, Some(schedule::Error::CalculationStuck as u32));
+    assert_eq!((world.balance(&honest), world.balance(&cheat)), (10_000 * ONE, 15_000 * ONE));
+    // Both totals are in the trap now: the heaviest payment there can be.
+    world.income(20_000 * ONE);
+    let paid = world.contract.distribute();
+    measure(&world, &mut table, "distribute, trap awake twice", paid);
+    assert_eq!((world.balance(&honest), world.balance(&cheat)), (15_000 * ONE, 15_000 * ONE));
     conclude(table);
 }
 
@@ -265,4 +300,5 @@ macro_rules! limits {
 limits! {
     shape_00 0 shape_01 1 shape_02 2 shape_03 3 shape_04 4 shape_05 5 shape_06 6 shape_07 7
     shape_08 8 shape_09 9 shape_10 10 shape_11 11 shape_12 12 shape_13 13 shape_14 14 shape_15 15
+    shape_16 16
 }

@@ -2,36 +2,31 @@
 
 mod common;
 use common::*;
-use engine::{Schedule, Snapshot};
+use engine::address::Address;
+use engine::{concerned, Schedule, Snapshot};
 
 fn film(name: &str) -> Schedule {
     Schedule::read(&template(name)).unwrap()
 }
 
+fn snapshot(schedule: &Schedule) -> Snapshot {
+    Snapshot::new(schedule, schedule.plan.parties(&sha256))
+}
+
 /// The names of the people whose calculation differs.
 fn touched(old: &Schedule, new: &Schedule) -> Vec<String> {
-    let (before, after) = (old.plan.parties(&sha256), new.plan.parties(&sha256));
-    let name = |schedule: &Schedule, address| {
-        text(&schedule.plan.lines.iter().find(|line| line.address == address).unwrap().name)
+    let people = concerned(&old.plan.parties(&sha256), &new.plan.parties(&sha256));
+    let name = |address: &Address| {
+        let mut lines = old.plan.lines.iter().chain(&new.plan.lines);
+        text(&lines.find(|line| line.address == *address).unwrap().name)
     };
-    let mut names: Vec<String> = Vec::new();
-    for party in &before {
-        if !after.contains(party) {
-            names.push(name(old, party.address));
-        }
-    }
-    for party in &after {
-        if !before.iter().any(|other| other.address == party.address) {
-            names.push(name(new, party.address));
-        }
-    }
-    names
+    people.iter().map(name).collect()
 }
 
 /// `cell: before -> after`, one per change.
 fn changes(old: &Schedule, new: &Schedule) -> Vec<String> {
     // Through the stored form, as in the contract.
-    let stored = |schedule: &Schedule| Snapshot::decode(&Snapshot::of(schedule).encode()).unwrap();
+    let stored = |schedule: &Schedule| Snapshot::decode(&snapshot(schedule).encode()).unwrap();
     let changes = stored(old).changes_to(&stored(new));
     assert!(changes.count as usize >= changes.list.len());
     changes.list.iter().map(|c| format!("{}: {} -> {}", text(&c.cell), text(&c.before), text(&c.after))).collect()
@@ -149,7 +144,7 @@ fn the_list_stops_but_the_count_goes_on() {
         ];
         CELLS.iter().map(|cell| (*cell, value, "")).collect()
     };
-    let (old, new) = (Snapshot::of(&small(&lines("1"))), Snapshot::of(&small(&lines("2"))));
+    let (old, new) = (snapshot(&small(&lines("1"))), snapshot(&small(&lines("2"))));
     let changes = old.changes_to(&new);
     assert_eq!((changes.count, changes.list.len()), (30, 20));
 }
@@ -161,6 +156,6 @@ fn a_constant_written_in_another_way_changes_nobody() {
     let new = small_with(&[("B2", "=0.2/D2", "0.1"), ("D2", "2", "")]).read().unwrap();
     assert_eq!(old.plan.parties(&sha256), new.plan.parties(&sha256));
     assert_eq!(new.plan.program.order.len(), 3);
-    let changes = Snapshot::of(&old).changes_to(&Snapshot::of(&new));
+    let changes = snapshot(&old).changes_to(&snapshot(&new));
     assert_eq!(changes.count, 2);
 }

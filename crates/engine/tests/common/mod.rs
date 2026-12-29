@@ -182,3 +182,15 @@ pub fn template(name: &str) -> Vec<u8> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/");
     std::fs::read(format!("{path}{name}")).unwrap_or_else(|error| panic!("{name}: {error}"))
 }
+
+/// A small deterministic generator, so that a failure can be replayed.
+pub struct Dice(pub u64);
+
+impl Dice {
+    pub fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 as usize % limit
+    }
+}

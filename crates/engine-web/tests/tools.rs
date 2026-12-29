@@ -25,6 +25,10 @@ fn forged(cell: &str, text: &str) -> Edit {
     Edit { at: at(cell), entry: Entry::Forged(text.into()) }
 }
 
+fn snapshot(schedule: &Schedule) -> Snapshot {
+    Snapshot::new(schedule, Vec::new())
+}
+
 fn text(json: engine_web::Json) -> String {
     String::from_utf8(json.write()).unwrap()
 }
@@ -36,7 +40,7 @@ fn nothing_changed_is_the_same_schedule() {
         let copy = edit(&original, &[]).unwrap();
         let (a, b) = (Schedule::read(&original).unwrap(), Schedule::read(&copy).unwrap());
         assert_eq!(a.plan, b.plan, "{name}");
-        assert_eq!(Snapshot::of(&a).changes_to(&Snapshot::of(&b)).count, 0, "{name}");
+        assert_eq!(snapshot(&a).changes_to(&snapshot(&b)).count, 0, "{name}");
     }
 }
 
@@ -46,7 +50,7 @@ fn a_rate_typed_in_the_page_is_the_file_made_with_libreoffice() {
     for rate in ["0.45", "45%", "45 %", " 0.45 "] {
         let mine = Schedule::read(&edit(&template("film"), &[typed("B9", rate)]).unwrap()).unwrap();
         assert_eq!(mine.plan, expected.plan, "{rate:?}");
-        assert_eq!(Snapshot::of(&mine).changes_to(&Snapshot::of(&expected)).count, 0);
+        assert_eq!(snapshot(&mine).changes_to(&snapshot(&expected)).count, 0);
     }
 }
 

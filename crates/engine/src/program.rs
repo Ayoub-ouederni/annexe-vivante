@@ -120,15 +120,13 @@ fn formula_of((index, content): (u32, &Content)) -> Option<(u32, &Vec<Op>)> {
     }
 }
 
-/// Calls `see` with every one of `cells` that a formula reads.
+/// Calls `see` with every one of `cells` that a formula names. It returns `false` to skip the
+/// rest of an area.
 #[inline(never)]
-fn each_source(cells: &Cells, formula: &[Op], see: &mut dyn FnMut(usize)) {
+fn each_source(cells: &Cells, formula: &[Op], see: &mut dyn FnMut(usize) -> bool) {
     for op in formula {
         if let Op::Area(area, _) = op {
-            cells.each(area, &mut |source| {
-                see(source);
-                true
-            });
+            cells.each(area, see);
         }
     }
 }
@@ -152,8 +150,9 @@ struct Walk<'a> {
     formulas: &'a [&'a Vec<Op>],
     states: Vec<State>,
     waiting: Vec<Step>,
-    /// The work of following the links between cells.
+    /// The work of following the links between cells, and the most it may take.
     links: u32,
+    budget: u32,
 }
 
 impl Walk<'_> {
@@ -166,14 +165,15 @@ impl Walk<'_> {
             State::New => self.states[cell] = State::Open,
         }
         self.waiting.push(Step::Close(cell as u32));
-        let (states, waiting, links) = (&self.states, &mut self.waiting, &mut self.links);
+        let (states, waiting, links, budget) = (&self.states, &mut self.waiting, &mut self.links, self.budget);
         each_source(self.cells, self.formulas[cell], &mut |source| {
-            *links = links.saturating_add(price::LINK);
-            if states[source] != State::Done && *links <= limits::WORK {
+            *links = links.saturating_add(price::ORDER);
+            if states[source] != State::Done && *links <= budget {
                 waiting.push(Step::Open(source as u32));
             }
+            *links <= budget
         });
-        if self.links > limits::WORK {
+        if self.links > budget {
             return stuck(Reason::TooMuchWork);
         }
         Ok(())
@@ -199,17 +199,22 @@ pub struct Run {
     /// One value per cell.
     pub values: Vec<Value>,
     pub work: u32,
+    /// The first cell without an answer, if there is one. It holds `Error::Unsupported`, and
+    /// so does every cell that reads it. The others are right.
+    pub stuck: Option<Stuck>,
 }
 
 impl Program {
     pub fn new(cells: Cells, contents: Vec<Content>) -> Result<Self, Stuck> {
         let mut program = Program { cells, contents, order: Vec::new() };
-        program.order = program.sort()?;
+        program.sort(&[], limits::WORK)?;
         Ok(program)
     }
 
     /// Finds an order of calculation: walks the formulas depth first, with its own stack.
-    fn sort(&self) -> Result<Vec<u32>, Stuck> {
+    /// What the cells of `first` need comes before the rest, in the order of `first`.
+    /// `budget` is the work allowed. Gives back the work it took.
+    pub fn sort(&mut self, first: &[usize], budget: u32) -> Result<u32, Stuck> {
         // Only formulas matter here. With a list of their own, adding up 400 typed amounts
         // costs nothing at this stage.
         let (indexes, formulas): (Vec<u32>, Vec<&Vec<Op>>) = (0..).zip(&self.contents).filter_map(formula_of).unzip();
@@ -220,9 +225,11 @@ impl Program {
             states: vec![State::New; formulas.len()],
             waiting: Vec::new(),
             links: 0,
+            budget,
         };
         let mut order = Vec::with_capacity(formulas.len());
-        for start in 0..formulas.len() {
+        let first = first.iter().filter_map(|cell| indexes.binary_search(&(*cell as u32)).ok());
+        for start in first.chain(0..formulas.len()) {
             walk.waiting.push(Step::Open(start as u32));
             while let Some(step) = walk.waiting.pop() {
                 match step {
@@ -234,11 +241,13 @@ impl Program {
                 }
             }
         }
-        Ok(order)
+        self.order = order;
+        Ok(walk.links)
     }
 
-    /// Calculates every formula. `budget` is the number of units of work left.
-    pub fn run(&self, total: Number, budget: u32) -> Result<Run, Stuck> {
+    /// Calculates every formula. `budget` is the number of units of work left: once it is
+    /// spent, the cells that come next have no answer.
+    pub fn run(&self, total: Number, budget: u32) -> Run {
         let mut values: Vec<Value> = self
             .contents
             .iter()
@@ -248,36 +257,42 @@ impl Program {
                 Content::Total => Value::Number(total),
             })
             .collect();
-        let mut work = 0u32;
+        let (mut work, mut stuck) = (0, None);
         for index in &self.order {
             let index = *index as usize;
             let Content::Formula(ops) = &self.contents[index] else { continue };
-            let machine = Machine::new(&self.cells, &values);
+            let machine = Machine::new(&self.cells, &values, budget - work);
             let value = machine.run(ops);
-            work = work.saturating_add(machine.work());
-            let stop = |reason| Err(Stuck { reason, at: self.cells.position(index) });
-            if work > budget {
-                return stop(Reason::TooMuchWork);
-            }
-            if value == Value::Error(Error::Unsupported) {
-                return stop(Reason::UnsupportedFormula);
+            let is_over = machine.work() > budget - work;
+            work = if is_over { budget } else { work + machine.work() };
+            if stuck.is_none() && value == Value::Error(Error::Unsupported) {
+                let reason = if is_over { Reason::TooMuchWork } else { Reason::UnsupportedFormula };
+                stuck = Some(Stuck { reason, at: self.cells.position(index) });
             }
             values[index] = value;
         }
-        Ok(Run { values, work })
+        Run { values, work, stuck }
     }
 
     /// Replaces every formula that does not depend on the total by its result.
     ///
     /// A list of 400 expenses behind one amount to pay back is added up once, when the file
-    /// is read, and never again.
-    pub fn fold(&mut self, values: Vec<Value>) {
+    /// is read, and never again. `budget` is the work allowed. Gives back the work it took.
+    pub fn fold(&mut self, values: Vec<Value>, budget: u32) -> Result<u32, Stuck> {
+        let mut links = 0u32;
         let mut varies: Vec<bool> = self.contents.iter().map(|content| matches!(content, Content::Total)).collect();
         for index in core::mem::take(&mut self.order) {
             let i = index as usize;
             let mut found = false;
             let Content::Formula(ops) = &self.contents[i] else { continue };
-            each_source(&self.cells, ops, &mut |source| found |= varies[source]);
+            each_source(&self.cells, ops, &mut |source| {
+                links = links.saturating_add(price::LINK);
+                found |= varies[source];
+                links <= budget
+            });
+            if links > budget {
+                return Err(Stuck { reason: Reason::TooMuchWork, at: self.cells.position(i) });
+            }
             if found {
                 varies[i] = true;
                 self.order.push(index);
@@ -285,6 +300,7 @@ impl Program {
                 self.contents[i] = Content::Value(values[i].clone());
             }
         }
+        Ok(links)
     }
 
     /// Keeps only the cells that the `roots` depend on. Returns the new index of each root.
@@ -302,6 +318,7 @@ impl Program {
                     index[source] = 0;
                     waiting.push(source);
                 }
+                true
             });
         }
         let (mut positions, mut contents) = (Vec::new(), Vec::new());

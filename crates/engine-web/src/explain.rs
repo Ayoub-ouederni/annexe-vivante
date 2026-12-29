@@ -34,7 +34,7 @@ pub fn explain(file: &[u8], line: usize, total: i128) -> Option<Json> {
         });
     }
     let program = Program::new(Cells::new(workbook.cells.iter().map(|cell| cell.at).collect()), contents).ok()?;
-    let values = program.run(Number::from_units(total, DECIMALS)?, u32::MAX).ok()?.values;
+    let values = program.run(Number::from_units(total, DECIMALS)?, u32::MAX).values;
     let calculation = Calculation { workbook, program, values };
     let due = *schedule.due_at.get(line)?;
     let needed = calculation.needed(calculation.find(due)?);

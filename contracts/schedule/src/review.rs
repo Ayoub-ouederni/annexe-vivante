@@ -6,9 +6,7 @@
 use crate::money;
 use crate::store::{address, sha256, Store, KEPT_BYTES, PART_BYTES};
 use crate::types::{Change, Refusal, Review};
-use alloc::vec::Vec as List;
-use engine::address::Address as Written;
-use engine::{Party, Reason, Schedule, Snapshot};
+use engine::{concerned, in_turn, Reason, Schedule, Snapshot};
 use soroban_sdk::{Address, Bytes, BytesN, Env, String, Symbol, Vec};
 
 /// A file that passed every check, compared with the active version.
@@ -35,26 +33,28 @@ pub fn read(env: &Env, file: &Bytes) -> Result<Schedule, Refusal> {
 }
 
 pub fn review(env: &Env, file: &Bytes, file_hash: BytesN<32>) -> Result<Reviewed, Refusal> {
-    let schedule = read(env, file)?;
+    let mut schedule = read(env, file)?;
     let store = Store::new(env);
     let hasher = |data: &[u8]| sha256(env, data);
-    let parties = schedule.plan.parties(&hasher);
-    let snapshot = Snapshot::of(&schedule);
+    let people = schedule.plan.parties(&hasher);
+    let active = store.version(store.totals().version);
+    let old = active.and_then(|version| store.snapshot(&version.review.file_hash));
+    let old_people = old.as_ref().map_or(&[][..], |old| &old.people);
+    let mut must_sign = Vec::new(env);
+    for person in concerned(old_people, &people) {
+        must_sign.push_back(address(env, &person));
+    }
+    let people = in_turn(old_people, &people);
+    schedule.plan.serve(&people);
+    let snapshot = Snapshot::new(&schedule, people);
     let kept = [schedule.plan.encode(), snapshot.encode()].map(|data| Bytes::from_slice(env, &data));
     let [plan, snapshot_bytes] = kept;
     if plan.len().max(snapshot_bytes.len()) > PART_BYTES || plan.len() + snapshot_bytes.len() > KEPT_BYTES {
         return Err(to_refusal(env, &Reason::FileTooLarge.into()));
     }
-    let active = store.version(store.totals().version).map(|version| version.review.file_hash);
-    let old_parties = active.as_ref().and_then(|hash| store.plan(hash)).map(|plan| plan.parties(&hasher));
-    let old_snapshot = active.as_ref().and_then(|hash| store.snapshot(hash));
-    let mut must_sign = Vec::new(env);
-    for person in concerned(&old_parties.unwrap_or_default(), &parties) {
-        must_sign.push_back(address(env, &person));
-    }
     let mut changes = Vec::new(env);
     let mut change_count = 0;
-    if let Some(old) = old_snapshot {
+    if let Some(old) = old {
         let found = old.changes_to(&snapshot);
         change_count = found.count;
         for change in &found.list {
@@ -76,14 +76,6 @@ pub fn review(env: &Env, file: &Bytes, file_hash: BytesN<32>) -> Result<Reviewed
     let formulas = schedule.formulas;
     let review = Review { file_hash, file_size: file.len(), file_parts, formulas, changes, change_count, must_sign };
     Ok(Reviewed { plan, snapshot: snapshot_bytes, review })
-}
-
-/// Everyone whose calculation is not the same in both versions. Without an old version,
-/// that is everyone.
-fn concerned(old: &[Party], new: &[Party]) -> List<Written> {
-    let gone_or_changed = old.iter().filter(|party| !new.contains(party));
-    let arrived = new.iter().filter(|party| !old.iter().any(|other| other.address == party.address));
-    gone_or_changed.chain(arrived).map(|party| party.address).collect()
 }
 
 fn to_refusal(env: &Env, refusal: &engine::Refusal) -> Refusal {

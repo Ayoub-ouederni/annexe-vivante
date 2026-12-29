@@ -57,8 +57,11 @@ pub mod price {
     pub const FORMULA_BYTE: usize = 21;
     /// To rewrite a formula stretched over several cells.
     pub const COPIED_BYTE: usize = 15;
-    /// One cell needed by another.
-    pub const LINK: u32 = 10;
+    /// One cell named by a formula, to find who depends on it. Counted even if a condition
+    /// keeps the formula from ever reading it.
+    pub const LINK: u32 = 30;
+    /// The same, when this cell is a formula too: they have to be put in order.
+    pub const ORDER: u32 = 15;
     /// One operation of a formula, or one cell read by it.
     pub const STEP: u32 = 13;
     /// Four bytes of a text looked at.

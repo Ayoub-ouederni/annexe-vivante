@@ -115,7 +115,11 @@ fn calculate(workbook: &mut Workbook) {
     });
     let contents = contents.collect();
     let cells = Cells::new(workbook.cells.iter().map(|cell| cell.at).collect());
-    let Ok(run) = Program::new(cells, contents).and_then(|program| program.run(Number::ZERO, u32::MAX)) else { return };
+    let Ok(program) = Program::new(cells, contents) else { return };
+    let run = program.run(Number::ZERO, u32::MAX);
+    if run.stuck.is_some() {
+        return;
+    }
     for (cell, value) in workbook.cells.iter_mut().zip(run.values) {
         if cell.formula.is_some() {
             cell.stored = value;

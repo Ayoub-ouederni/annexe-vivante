@@ -1,4 +1,7 @@
 //! What goes in and out of the contract.
+//!
+//! A comment with three slashes is stored in the contract, where the tools of its users read
+//! it. There is little room left, so the obvious ones have two.
 
 use soroban_sdk::{contracterror, contractevent, contracttype, Address, BytesN, String, Symbol, Vec};
 
@@ -51,7 +54,7 @@ pub enum Error {
     SendInParts = 21,
 }
 
-/// The name of a broken rule and the cell where it is broken.
+// The name of a broken rule and the cell where it is broken.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
@@ -63,24 +66,24 @@ pub struct Refusal {
     pub expected: String,
 }
 
-/// A cell that differs from the active version.
+// A cell that differs from the active version.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub sheet: String,
     pub cell: String,
-    /// Empty if the cell is new.
+    // Empty if the cell is new.
     pub before: String,
-    /// Empty if the cell is gone.
+    // Empty if the cell is gone.
     pub after: String,
 }
 
-/// What the contract understood of a file it accepts.
+// What the contract understood of a file it accepts.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Review {
     pub file_hash: BytesN<32>,
-    /// Size of the file, and its parts in order. See `file`.
+    // Size of the file, and its parts in order. See `part`.
     pub file_size: u32,
     pub file_parts: Vec<BytesN<32>>,
     /// How many formulas were computed again and found equal to the results in the file.
@@ -92,12 +95,13 @@ pub struct Review {
     pub must_sign: Vec<Address>,
 }
 
-/// A version waiting for signatures.
+// A version waiting for signatures.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proposal {
     pub proposer: Address,
-    /// The version it would replace. 0 for the first one.
+    // The active version when it was proposed, 0 for the first one. Another one may have come
+    // since, if it changed nobody's calculation.
     pub replaces: u32,
     pub expires_at: u64,
     pub review: Review,
@@ -107,15 +111,15 @@ pub struct Proposal {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The file breaks a rule. Nothing changes.
+    // The file breaks a rule. Nothing changes.
     Refused(Refusal),
-    /// The file is fine and some people have to sign it.
+    // The file is fine and some people have to sign it.
     Waiting(Proposal),
-    /// The file is now this version.
+    // The file is now this version.
     Active(u32),
 }
 
-/// A version that was active at some point.
+// A version that was active at some point.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
@@ -125,16 +129,16 @@ pub struct Version {
     pub signed: Vec<Address>,
 }
 
-/// Someone of the active version.
+// Someone of the active version.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Payee {
     pub name: String,
     pub address: Address,
-    /// The total due for the money received so far.
+    // The total due for the money received so far.
     pub due: i128,
     pub paid: i128,
-    /// What could not be delivered and waits for `claim`.
+    // What could not be delivered and waits for `claim`.
     pub held: i128,
 }
 
@@ -144,7 +148,7 @@ pub struct Status {
     pub title: String,
     pub owner: Address,
     pub token: Address,
-    /// 0 until a first version has all its signatures.
+    // 0 until a first version has all its signatures.
     pub version: u32,
     pub received: i128,
     pub paid: i128,
@@ -152,14 +156,14 @@ pub struct Status {
     /// Present, held for nobody and not yet distributed or not given to anyone.
     pub available: i128,
     pub payees: Vec<Payee>,
-    /// Why the active version cannot be computed for the money received, if so: the number
-    /// of an [`Error`].
+    /// What is wrong with the active version for the money received, if anything: the number
+    /// of an [`Error`]. The line concerned may get nothing. The others are paid.
     pub problem: Option<u32>,
-    /// The files waiting for signatures.
+    // The files waiting for signatures.
     pub waiting: Vec<BytesN<32>>,
 }
 
-/// What a version gives to someone for some total.
+// What a version gives to someone for some total.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
@@ -168,17 +172,7 @@ pub struct Share {
     pub due: i128,
 }
 
-/// What a proposal changes for someone, for some total.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Effect {
-    pub name: String,
-    pub address: Address,
-    pub before: i128,
-    pub after: i128,
-}
-
-/// One movement made by `distribute`.
+// One movement made by `distribute`.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Payment {
@@ -226,7 +220,7 @@ pub struct Activated {
     pub file_hash: BytesN<32>,
 }
 
-/// What is delivered has no event here: the token already writes one for each transfer.
+// What is delivered has no event here: the token already writes one for each transfer.
 #[contractevent(topics = ["held"])]
 pub struct Held {
     #[topic]

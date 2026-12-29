@@ -180,39 +180,19 @@ impl ScheduleContract {
         }
     }
 
-    /// What each person must have received in total, for some total income.
-    pub fn preview(env: Env, total: i128) -> Result<Vec<Share>, Error> {
-        let plan = Store::new(&env).active_plan().ok_or(Error::NotActiveYet)?;
+    /// What a version gives to each person for some total income: a waiting one, by the
+    /// SHA-256 of its file, or the active one.
+    pub fn preview(env: Env, file_hash: Option<BytesN<32>>, total: i128) -> Result<Vec<Share>, Error> {
+        let store = Store::new(&env);
+        let plan = match file_hash {
+            Some(file_hash) => store.plan(&file_hash).ok_or(Error::NoSuchProposal)?,
+            None => store.active_plan().ok_or(Error::NotActiveYet)?,
+        };
         money::shares(&env, &plan, total)
     }
 
     pub fn proposal(env: Env, file_hash: BytesN<32>) -> Option<Proposal> {
         Store::new(&env).proposal(&file_hash)
-    }
-
-    /// What a waiting version changes for everyone, for some total income.
-    pub fn effects(env: Env, file_hash: BytesN<32>, total: i128) -> Result<Vec<Effect>, Error> {
-        let store = Store::new(&env);
-        let new = store.plan(&file_hash).ok_or(Error::NoSuchProposal)?;
-        let new = money::shares(&env, &new, total)?;
-        let old = match store.active_plan() {
-            Some(plan) => money::shares(&env, &plan, total)?,
-            None => Vec::new(&env),
-        };
-        let due = |shares: &Vec<Share>, person: &Address| {
-            shares.iter().find(|share| share.address == *person).map_or(0, |share| share.due)
-        };
-        let mut effects = Vec::new(&env);
-        for share in &new {
-            let before = due(&old, &share.address);
-            effects.push_back(Effect { name: share.name, address: share.address, before, after: share.due });
-        }
-        for share in old {
-            if !new.iter().any(|other| other.address == share.address) {
-                effects.push_back(Effect { name: share.name, address: share.address, before: share.due, after: 0 });
-            }
-        }
-        Ok(effects)
     }
 
     /// A version that is or was active.
@@ -294,8 +274,10 @@ fn save(env: &Env, proposal: Proposal) -> Verdict {
         store.set_proposal(&proposal);
         return Verdict::Waiting(proposal);
     }
-    // The other proposals compared themselves with a version that is no longer active.
-    store.forget_proposals(|_| true);
+    // The other proposals compared themselves with a version that is no longer active. They
+    // stay only if this one changes nobody's calculation.
+    let changes_nothing = proposal.review.must_sign.is_empty();
+    store.forget_proposals(|entry| !changes_nothing || entry.file_hash == proposal.review.file_hash);
     let mut totals = store.totals();
     totals.version += 1;
     store.set_totals(&totals);
