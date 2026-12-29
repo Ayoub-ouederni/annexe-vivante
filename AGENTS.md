@@ -30,7 +30,7 @@ npx playwright install chromium webkit && npx playwright test   # the page, in r
 
 The tests of the contract that matter most:
 
-- `contracts/schedule/tests/money.rs`: incomes, held shares, people who leave, and hundreds of random stories where the books must balance.
+- `contracts/schedule/tests/money.rs`: incomes, held shares, people who leave, and random stories of 40 events where the books must balance after each one.
 - `contracts/schedule/tests/versions.rs`: who must sign, and what a proposal can and cannot do.
 - `contracts/schedule/tests/files.rs`: what is written when a file is refused.
 - `contracts/schedule/tests/costs.rs`: the compiled contract against the limits of the network, with the largest sheets and with damaged files.
