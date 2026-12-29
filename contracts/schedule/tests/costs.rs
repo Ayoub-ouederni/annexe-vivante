@@ -1,7 +1,8 @@
 //! What the compiled contract costs, against the limits of the network.
 //!
 //! `cargo test -p schedule --test costs -- --nocapture` prints the tables of docs/COSTS.md.
-//! `WORKBOOKS=<folder>` also tries every `.xlsx` file found there.
+//! `WORKBOOKS=<folder> cargo test -p schedule --test costs -- --ignored --nocapture` tries every
+//! `.xlsx` file of a folder.
 //! `SAVE_SHEETS=<folder>` keeps the largest sheets, for scripts/measure.ts.
 
 mod common;
@@ -260,8 +261,9 @@ fn damaged_files_always_get_an_answer() {
 }
 
 #[test]
+#[ignore = "needs a folder of workbooks"]
 fn workbooks_of_other_people_always_get_an_answer() {
-    let Ok(folder) = std::env::var("WORKBOOKS") else { return };
+    let folder = std::env::var("WORKBOOKS").expect("WORKBOOKS=<folder>");
     let world = world();
     let mut costs = std::vec::Vec::new();
     let mut folders = std::vec![std::path::PathBuf::from(folder)];

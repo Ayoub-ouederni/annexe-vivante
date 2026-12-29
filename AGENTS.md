@@ -16,30 +16,32 @@ These need no installation either. They use the test network, with keys made on 
 |---|---|---|
 | `npm run play` | The whole story in the terminal. Stops if one amount is wrong | 1 min 30 |
 | `npm run play:usdc` | The same contract with Circle's test USDC | 40 s |
-| `npm run attack` | Twenty attempts to cheat or to block the others. Stops if one works. `-- --save` writes [docs/ATTACKS.md](docs/ATTACKS.md) | 2 min 30 |
+| `npm run attack` | 22 attempts to cheat or to block the others. Stops if one works. `-- --save` writes [docs/ATTACKS.md](docs/ATTACKS.md) | 3 min |
 | `npm run deploy` | Puts everything on the test network from nothing, and writes the new addresses in `prebuilt/deployment.json` and the README | 2 min |
 | `npm run extend` | Keeps what is deployed alive for about six more months | 30 s |
 
 ## Test
 
 ```
-cargo test --workspace      # contract, engine, money rules, faucet: 1 to 2 minutes
+cargo test --workspace      # contract, engine, money rules, faucet: 2 to 3 minutes the first time
 npm ci && npm run test:page # the library of the page
 npx playwright install chromium webkit && npx playwright test   # the page, in real browsers, on the test network
 ```
 
 The tests of the contract that matter most:
 
-- `contracts/schedule/tests/money.rs`: incomes, held shares, people who leave, and random stories of 40 events where the books must balance after each one.
+- `contracts/schedule/tests/money.rs`: incomes, held shares, people who leave, lines that break on purpose, and random stories of 40 events where the books must balance after each one.
 - `contracts/schedule/tests/versions.rs`: who must sign, and what a proposal can and cannot do.
 - `contracts/schedule/tests/files.rs`: what is written when a file is refused.
 - `contracts/schedule/tests/costs.rs`: the compiled contract against the limits of the network, with the largest sheets and with damaged files.
 - `crates/engine/tests/attacks.rs`: hostile files, each with the name of its refusal, and 16,000 random damages.
-- `crates/engine/tests/libreoffice.rs`: 40 random workbooks calculated by LibreOffice, which the engine must find again.
+- `crates/engine/tests/libreoffice.rs`: 40 random workbooks with 7,920 formulas, calculated by LibreOffice: the engine must find the same results.
+
+GitHub runs all of them after each push, except those of the page in real browsers ([test.yml](.github/workflows/test.yml)).
 
 ## Build
 
-Rust 1.101 with the target `wasm32v1-none`, and [stellar-cli](https://developers.stellar.org/docs/tools/cli) 30.1. Then `npm ci && npm run build`. The results go to `prebuilt/`, which is committed so that nobody has to build. After a change in the contract, its code has a new hash: run `npm run deploy`.
+Rust, in the version of [rust-toolchain.toml](rust-toolchain.toml), and [stellar-cli](https://developers.stellar.org/docs/tools/cli) 30.1. Then `npm ci && npm run build`. The results go to `prebuilt/`, which is committed so that nobody has to build. After a change in the contract, its code has a new hash: run `npm run deploy`.
 
 ## Where things are
 
@@ -62,9 +64,10 @@ prebuilt/             compiled contracts, engine, page and scripts, and what is 
 
 ## Rules of the code
 
-- The contract is at 129,973 bytes of 131,072. Each new line has a price: check with `sh scripts/build-contract.sh`.
+- The contract is at 130,260 bytes of 131,072. Each new line has a price: check with `sh scripts/build-contract.sh`.
 - A Wasm block is paid in full, even the branches that do not run. In the engine, one small function per case costs ten times less than a large `match` in a loop.
 - Running out of instructions cannot be caught. Anything that grows with the file must be counted in `limits.rs`.
+- A line of a schedule must never stop the others: `Plan::dues` always gives an answer.
 - When Excel and LibreOffice disagree, refuse. Never choose.
 - Every refusal has a name, listed in `docs/REFUSALS.md`.
 - No keys in the repository. Scripts and page make their own, and forget them.
