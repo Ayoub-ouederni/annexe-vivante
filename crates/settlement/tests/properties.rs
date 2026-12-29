@@ -56,8 +56,10 @@ impl Account {
     }
     /// `refuses` marks people whose transfer fails, as if they had no trustline.
     fn receive(&mut self, amount: i128, schedule: &Schedule, refuses: u64) {
+        let before = schedule.dues(self.received);
         self.received += amount;
-        for (person, due) in self.people.iter_mut().zip(schedule.dues(self.received)) {
+        for ((person, before), due) in self.people.iter_mut().zip(before).zip(schedule.dues(self.received)) {
+            person.due_before = before;
             person.due = due;
         }
         let now = payments(&self.people, self.available());
@@ -122,6 +124,29 @@ fn after_a_change_everyone_ends_up_where_the_new_version_says() {
         }
         for (person, due) in account.people.iter().zip(new.dues(account.received)) {
             assert!((person.paid - due).abs() <= 4, "{person:?} should have {due}");
+        }
+    }
+}
+
+/// The first two people keep their terms, the last two agree on another split. Whatever they
+/// agree on and whenever, the first two are paid the same amounts on the same days.
+#[test]
+fn people_who_did_not_sign_are_paid_as_if_nothing_had_changed() {
+    let mut dice = Dice(0x5eed_0004);
+    for _ in 0..20_000 {
+        let mut current = Schedule::roll(&mut dice);
+        let same = current;
+        let (mut changed, mut unchanged) = (Account::new(), Account::new());
+        for _ in 0..12 {
+            if dice.below(3) == 0 {
+                current.share = dice.below(101) as i128;
+            }
+            let amount = dice.below(200_000) as i128;
+            changed.receive(amount, &current, 0);
+            unchanged.receive(amount, &same, 0);
+            for i in 0..2 {
+                assert_eq!(changed.people[i].paid, unchanged.people[i].paid, "person {i}");
+            }
         }
     }
 }
