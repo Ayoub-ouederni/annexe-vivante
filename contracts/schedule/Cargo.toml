@@ -1,0 +1,21 @@
+[package]
+name = "schedule"
+description = "A Soroban contract that opens the signed .xlsx schedule, computes it again and pays everyone."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+engine = { workspace = true }
+settlement = { workspace = true }
+soroban-sdk = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["alloc", "testutils"] }
+miniz_oxide = "0.8"
