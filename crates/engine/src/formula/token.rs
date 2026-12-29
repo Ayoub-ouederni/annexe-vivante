@@ -39,108 +39,127 @@ pub enum Token<'a> {
 
 pub struct Tokens<'a> {
     source: &'a [u8],
-    pub at: usize,
+    /// What is left to read.
+    rest: &'a [u8],
     /// The previous token was half of `B:B` or `4:9`, waiting for its other half.
     line_pending: bool,
 }
 
+fn is_space(c: &u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+fn is_part_of_a_word(c: &u8) -> bool {
+    matches!(c, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'$' | b'_' | b'\\' | b'.' | b'?' | 0x80..)
+}
+
+/// How many bytes at the start are of some kind.
+#[inline(always)]
+fn count(text: &[u8], kind: fn(&u8) -> bool) -> usize {
+    text.iter().take_while(|c| kind(c)).count()
+}
+
 impl<'a> Tokens<'a> {
     pub fn new(source: &'a [u8]) -> Self {
-        Tokens { source, at: 0, line_pending: false }
+        Tokens { source, rest: source, line_pending: false }
     }
 
-    fn peek(&self, ahead: usize) -> u8 {
-        self.source.get(self.at + ahead).copied().unwrap_or(0)
+    /// Where we are in the formula.
+    pub fn at(&self) -> usize {
+        self.source.len() - self.rest.len()
+    }
+
+    /// The next byte, or 0 at the end.
+    fn peek(&self) -> u8 {
+        self.rest.first().copied().unwrap_or(0)
+    }
+
+    /// Moves forward and gives back what was passed over.
+    #[inline(never)]
+    fn pass(&mut self, length: usize) -> Option<&'a [u8]> {
+        let (passed, rest) = self.rest.split_at_checked(length)?;
+        self.rest = rest;
+        Some(passed)
     }
 
     /// The next token, or `None` if the text is not a formula we know how to read.
-    pub fn next(&mut self) -> Option<Token<'a>> {
-        while matches!(self.peek(0), b' ' | b'\t' | b'\r' | b'\n') {
-            self.at += 1;
+    #[inline(never)]
+    pub fn token(&mut self) -> Option<Token<'a>> {
+        if is_space(&self.peek()) {
+            self.pass(count(self.rest, is_space))?;
         }
-        let first = self.peek(0);
-        if first == 0 {
-            return (self.at == self.source.len()).then_some(Token::End);
-        }
-        let second_half = first != b':' && core::mem::take(&mut self.line_pending);
+        let [first, ..] = self.rest else { return Some(Token::End) };
+        let second_half = *first != b':' && core::mem::take(&mut self.line_pending);
         match first {
-            b'"' => self.quoted(b'"').map(Token::Text),
-            b'\'' => {
-                let name = self.quoted(b'\'')?;
-                (self.peek(0) == b'!').then(|| self.at += 1)?;
-                Some(Token::Sheet(name))
-            }
-            b'#' => self.error(),
             b'0'..=b'9' | b'.' => self.number_or_row(second_half),
             b'$' | b'_' | b'\\' | b'A'..=b'Z' | b'a'..=b'z' | 0x80.. => self.word(second_half),
-            _ => self.symbol(first),
+            b'"' | b'\'' | b'#' => self.marked(*first),
+            _ => self.symbol(*first),
         }
     }
 
+    /// `"text"`, `'My terms'!`, `#N/A`.
+    #[inline(never)]
+    fn marked(&mut self, mark: u8) -> Option<Token<'a>> {
+        if mark == b'#' {
+            let rest = self.rest;
+            let known = crate::value::Error::ALL.into_iter().find(|error| rest.starts_with(error.text()))?;
+            return self.pass(known.text().len()).map(Token::Error);
+        }
+        let text = self.quoted(mark)?;
+        if mark == b'"' {
+            return Some(Token::Text(text));
+        }
+        (self.pass(1)? == b"!").then_some(Token::Sheet(text))
+    }
+
+    /// Inside quotes, a double quote stands for one.
     fn quoted(&mut self, quote: u8) -> Option<Text> {
         let mut text = Text::new();
-        self.at += 1;
+        self.pass(1)?;
         loop {
-            let c = *self.source.get(self.at)?;
-            self.at += 1;
-            if c == quote {
-                if self.peek(0) != quote {
-                    return Some(text);
-                }
-                self.at += 1;
+            text.extend_from_slice(self.pass(self.rest.iter().position(|c| *c == quote)?)?);
+            self.pass(1)?;
+            if self.peek() != quote {
+                return Some(text);
             }
-            text.push(c);
+            text.push(quote);
+            self.pass(1)?;
         }
     }
 
-    fn error(&mut self) -> Option<Token<'a>> {
-        let rest = &self.source[self.at..];
-        let known = crate::value::Error::ALL.into_iter().find(|error| rest.starts_with(error.text()))?;
-        let length = known.text().len();
-        self.at += length;
-        Some(Token::Error(&rest[..length]))
-    }
-
+    #[inline(never)]
     fn number_or_row(&mut self, second_half: bool) -> Option<Token<'a>> {
-        let start = self.at;
-        let digits = |tokens: &mut Self| {
-            while tokens.peek(0).is_ascii_digit() {
-                tokens.at += 1;
-            }
-        };
-        digits(self);
-        if second_half || self.peek(0) == b':' {
-            let corner = parse_corner(&self.source[start..self.at])?;
+        let digits = |text: &[u8]| count(text, u8::is_ascii_digit);
+        let rest = self.rest;
+        let mut length = digits(rest);
+        if second_half || rest.get(length) == Some(&b':') {
             self.line_pending = !second_half;
-            return Some(Token::Corner(corner));
+            return parse_corner(self.pass(length)?).map(Token::Corner);
         }
-        if self.peek(0) == b'.' {
-            self.at += 1;
-            digits(self);
+        if let Some([b'.', decimals @ ..]) = rest.get(length..) {
+            length += 1 + digits(decimals);
         }
-        if self.peek(0) | 32 == b'e' {
-            let signed = matches!(self.peek(1), b'+' | b'-') as usize;
-            if self.peek(1 + signed).is_ascii_digit() {
-                self.at += 1 + signed;
-                digits(self);
+        if let Some([b'e' | b'E', power @ ..]) = rest.get(length..) {
+            let signed = matches!(power, [b'+' | b'-', ..]) as usize;
+            let power = power.get(signed..).map_or(0, digits);
+            if power > 0 {
+                length += 1 + signed + power;
             }
         }
-        Some(Token::Number(&self.source[start..self.at]))
+        self.pass(length).map(Token::Number)
     }
 
+    #[inline(never)]
     fn word(&mut self, second_half: bool) -> Option<Token<'a>> {
-        let start = self.at;
-        while matches!(self.peek(0), b'$' | b'_' | b'\\' | b'.' | b'?' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | 0x80..) {
-            self.at += 1;
-        }
-        let word = &self.source[start..self.at];
-        match self.peek(0) {
+        let word = self.pass(count(self.rest, is_part_of_a_word))?;
+        match self.peek() {
             b'!' => {
-                self.at += 1;
+                self.pass(1)?;
                 return Some(Token::Sheet(word.to_vec()));
             }
             b'(' => {
-                self.at += 1;
+                self.pass(1)?;
                 return Some(Token::Function(word));
             }
             // `Table1[Amount]`, `[1]Sheet!A1`
@@ -149,7 +168,7 @@ impl<'a> Tokens<'a> {
         }
         match parse_corner(word) {
             Some(corner) if corner.row.is_some() && corner.column.is_some() => Some(Token::Corner(corner)),
-            Some(corner) if second_half || self.peek(0) == b':' => {
+            Some(corner) if second_half || self.peek() == b':' => {
                 self.line_pending = !second_half;
                 Some(Token::Corner(corner))
             }
@@ -157,17 +176,15 @@ impl<'a> Tokens<'a> {
         }
     }
 
+    #[inline(never)]
     fn symbol(&mut self, first: u8) -> Option<Token<'a>> {
-        let second = self.peek(1);
+        self.pass(1)?;
+        let second = self.peek();
         if matches!((first, second), (b'<', b'>' | b'=') | (b'>', b'=')) {
-            self.at += 2;
+            self.pass(1)?;
             return Some(Token::Pair(first, second));
         }
-        if !b"+-*/^&%(),:=<>".contains(&first) {
-            return None;
-        }
-        self.at += 1;
-        Some(Token::Symbol(first))
+        b"+-*/^&%(),:=<>".contains(&first).then_some(Token::Symbol(first))
     }
 }
 
@@ -206,27 +223,27 @@ pub fn parse_corner(word: &[u8]) -> Option<Corner> {
     (index <= limits::ROWS).then_some(Corner { row: Some(Line { index, fixed }), column })
 }
 
-/// Copies a formula, giving each reference to `change`, along with the sheet it names.
-/// `None` if the formula cannot be read or if `change` gives up.
-pub fn rewrite(
-    formula: &[u8],
-    change: &mut dyn FnMut(Option<&[u8]>, Corner) -> Option<Corner>,
-) -> Option<Text> {
+/// What to do with a reference, given the sheet it names. `None` to give up.
+pub type Change<'a> = dyn FnMut(Option<&[u8]>, Corner) -> Option<Corner> + 'a;
+
+/// Copies a formula, giving each reference to `change`. `None` if the formula cannot be
+/// read or if `change` gives up.
+pub fn rewrite(formula: &[u8], change: &mut Change) -> Option<Text> {
     let mut tokens = Tokens::new(formula);
     let mut output = Text::with_capacity(formula.len() + 8);
     let mut sheet: Option<Text> = None;
     // The sheet name also covers the second corner of `Terms!A1:B2`.
     let mut in_range = false;
     loop {
-        let start = tokens.at;
-        let token = tokens.next()?;
+        let start = tokens.at();
+        let token = tokens.token()?;
         match token {
             Token::End => return Some(output),
             Token::Corner(corner) => {
-                let spaces = formula[start..tokens.at].iter().take_while(|c| c.is_ascii_whitespace()).count();
+                let spaces = formula[start..tokens.at()].iter().take_while(|c| c.is_ascii_whitespace()).count();
                 output.extend_from_slice(&formula[start..start + spaces]);
                 write_corner(&mut output, change(sheet.as_deref(), corner)?);
-                in_range = tokens.peek(0) == b':';
+                in_range = tokens.peek() == b':';
                 if !in_range {
                     sheet = None;
                 }
@@ -236,7 +253,7 @@ pub fn rewrite(
             Token::Symbol(b':') if in_range => {}
             _ => sheet = None,
         }
-        output.extend_from_slice(&formula[start..tokens.at]);
+        output.extend_from_slice(&formula[start..tokens.at()]);
     }
 }
 

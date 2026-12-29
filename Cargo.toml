@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "contracts/*"]
 # Built apart, because it raises the size limits of the engine.
 exclude = ["crates/lab"]
 
@@ -16,7 +16,9 @@ settlement = { path = "crates/settlement" }
 soroban-sdk = "=30.1.0"
 
 [profile.release]
-opt-level = 3
+# The smallest code: a contract cannot be larger than 128 KiB. It costs a third more
+# instructions than "s", which is 27 KB too large. See docs/COSTS.md.
+opt-level = "z"
 overflow-checks = true
 debug = 0
 strip = "symbols"

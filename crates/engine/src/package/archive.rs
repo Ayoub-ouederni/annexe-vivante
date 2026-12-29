@@ -6,7 +6,7 @@
 //! leftovers after the end, wrong checksums.
 
 use super::inflate;
-use crate::limits;
+use crate::limits::{self, price};
 use crate::refusal::{Reason, Refusal, Text};
 use alloc::vec::Vec;
 
@@ -33,6 +33,8 @@ pub struct Archive<'a> {
     parts: Vec<Part<'a>>,
     /// How many bytes may still be unpacked.
     allowance: usize,
+    /// The work it takes to read what was unpacked, see [`limits::WORK`].
+    work: u32,
 }
 
 fn damaged() -> Refusal {
@@ -83,11 +85,15 @@ impl<'a> Archive<'a> {
         if at != end {
             return Err(damaged());
         }
-        Ok(Archive { parts, allowance: limits::UNPACKED_BYTES })
+        Ok(Archive { parts, allowance: limits::UNPACKED_BYTES, work: 0 })
     }
 
     pub fn names(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
         self.parts.iter().map(|part| part.name)
+    }
+
+    pub fn work(&self) -> u32 {
+        self.work
     }
 
     /// Unpacks a part. `None` when the archive does not have it.
@@ -95,10 +101,8 @@ impl<'a> Archive<'a> {
         let Some(part) = self.parts.iter().find(|part| part.name.eq_ignore_ascii_case(name)) else {
             return Ok(None);
         };
-        self.allowance = self
-            .allowance
-            .checked_sub(part.size)
-            .ok_or_else(|| Refusal::new(Reason::FileTooLarge).found(name))?;
+        self.allowance =
+            self.allowance.checked_sub(part.size).ok_or_else(|| Refusal::new(Reason::FileTooLarge).found(name))?;
         let data = match part.method {
             STORED if part.packed.len() == part.size => part.packed.to_vec(),
             DEFLATED => inflate(part.packed, part.size).ok_or_else(|| damaged().found(name))?,
@@ -106,6 +110,12 @@ impl<'a> Archive<'a> {
         };
         if crc32(&data) != part.checksum {
             return Err(damaged().found(name));
+        }
+        // Counted before anything is understood: a part can be made of a hundred thousand
+        // tiny elements.
+        self.work = self.work.saturating_add(reading_work(&data) as u32);
+        if self.work > limits::WORK {
+            return Err(Refusal::new(Reason::TooMuchWork).found(name));
         }
         Ok(Some(data))
     }
@@ -119,6 +129,17 @@ impl<'a> Archive<'a> {
             .collect();
         write(&parts)
     }
+}
+
+/// The work to read a part: its bytes, its elements and its `&codes;`.
+#[inline(never)]
+fn reading_work(data: &[u8]) -> usize {
+    let (mut elements, mut last) = (0, 0);
+    for byte in data {
+        elements += (last == b'<' && *byte != b'/' || *byte == b'&') as usize;
+        last = *byte;
+    }
+    data.len() / 4 * price::FOUR_BYTES + elements * price::XML_ELEMENT
 }
 
 impl<'a> Part<'a> {
@@ -197,6 +218,9 @@ fn read_entry(file: &[u8], at: usize, data_end: usize) -> Result<(Part<'_>, usiz
     let extras = u16_at(file, at + 30)? + u16_at(file, at + 32)?;
     let local = u32_at(file, at + 42)? as usize;
     let name = file.get(at + 46..at + 46 + name_length).ok_or_else(damaged)?;
+    if name_length > limits::NAME_BYTES {
+        return Err(Refusal::new(Reason::FileTooLarge).found(name));
+    }
     if flags & FLAG_ENCRYPTED != 0 {
         return Err(Reason::PasswordProtected.into());
     }

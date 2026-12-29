@@ -28,20 +28,25 @@ Upper and lower case do not matter in the texts above, and spaces around them ar
 ## What the contract checks before accepting a file
 
 1. **The file is sound.** A plain `.xlsx`: no password, no macros, no link to another workbook, no two parts with the same name, no part that unpacks to more than it announces.
-2. **Nothing is hidden.** No hidden sheet, row or column that holds a value.
+2. **Nothing is hidden.** No hidden sheet, and no value in a hidden row or column, in a row less than one point high, in a column less than one character wide, or under a merged cell.
 3. **Every formula is understood.** One unknown function anywhere and the file is refused, with the name of the cell. The list is below.
-4. **Every stored result is true.** An `.xlsx` file holds each formula and the result your spreadsheet computed. The contract computes everything again and compares. A difference larger than one billionth is refused as `value_forged`.
-5. **The split makes sense.** For the total in the file and for several other totals, every due amount is a number, none is negative, and their sum never exceeds the total.
+4. **Every stored result is true.** An `.xlsx` file holds each formula and the result your spreadsheet computed. The contract computes everything again and compares. Spreadsheets differ in the last digits: a gap under one billionth, or beyond the twelfth digit of a large number, is forgiven. Anything else is refused as `value_forged`.
+5. **The split makes sense.** For the total in the file, for the money already received, and for up to 13 other totals, every due amount is a number, none is negative, and their sum never exceeds the total. The other totals are round numbers from 1 to 100 million and the amounts written in the sheet, because that is where the rules change.
+6. **It fits.** The contract does all this in one transaction, which limits the size of a sheet. See [COSTS.md](COSTS.md).
+
+Every rule has a name, and a refusal gives the name and the cell: see [REFUSALS.md](REFUSALS.md).
 
 ## Functions
 
-`SUM` `SUMIF` `SUMIFS` `SUMPRODUCT` `AVERAGE` `COUNT` `COUNTA` `COUNTIF` `MIN` `MAX` `LARGE` `SMALL` `MEDIAN` `ROUND` `ROUNDUP` `ROUNDDOWN` `INT` `TRUNC` `CEILING` `FLOOR` `ABS` `MOD` `SIGN` `POWER` `IF` `IFS` `IFERROR` `AND` `OR` `NOT` `CHOOSE` `VLOOKUP` `HLOOKUP` `INDEX` `MATCH` `ISBLANK` `ISNUMBER`
+`SUM` `SUMIF` `SUMIFS` `SUMPRODUCT` `AVERAGE` `COUNT` `COUNTA` `COUNTIF` `MIN` `MAX` `LARGE` `SMALL` `MEDIAN` `ROUND` `ROUNDUP` `ROUNDDOWN` `INT` `TRUNC` `CEILING` `FLOOR` `ABS` `MOD` `SIGN` `POWER` `IF` `IFS` `IFERROR` `AND` `OR` `NOT` `CHOOSE` `VLOOKUP` `HLOOKUP` `INDEX` `MATCH` `ISBLANK` `ISNUMBER` `ISERROR` `TRUE` `FALSE`
 
 Operators: `+ - * / ^ % &`, comparisons, ranges such as `B2:B9`, whole columns such as `B:B`, other sheets, and defined names that point to a cell or a range.
 
 Functions whose result changes by itself, such as `TODAY` or `RAND`, are refused: two people opening the same signed file must see the same numbers.
 
+Excel, LibreOffice and Google Sheets do not always agree. Where they give different results, the engine refuses instead of choosing: for example a `SUM` over cells that hold `TRUE`, or a comparison between a number and `TRUE`.
+
 ## Money and rounding
 
 - Amounts are read as the 15 significant digits a spreadsheet shows, then cut down (never up) to the 7 decimals of a Stellar asset.
-- What the schedule does not give to anyone stays in the contract and is shown as `unallocated`.
+- What the schedule does not give to anyone stays in the contract and is shown as `available`.

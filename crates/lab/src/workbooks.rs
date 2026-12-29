@@ -1,9 +1,10 @@
 //! Recomputes workbooks written by others and compares with the results they hold.
 
 use engine::formula::compile;
+use engine::limits;
 use engine::number::Number;
 use engine::program::{Cells, Content, Program};
-use engine::schedule::verify;
+use engine::schedule::{verify, Schedule};
 use engine::value::Value;
 use engine::workbook::Workbook;
 use std::collections::BTreeMap;
@@ -117,10 +118,11 @@ pub fn verdicts(files: &[String]) -> bool {
     let mut accepted = 0;
     for path in files {
         let bytes = std::fs::read(path).expect("a readable file");
-        match Workbook::read(&bytes).and_then(|book| verify(&book)) {
-            Ok((program, work)) => {
+        match Workbook::read(&bytes).and_then(|book| verify(&book, limits::WORK).and_then(|verified| Schedule::check(book).map(|_| verified))) {
+            Ok(verified) => {
                 accepted += 1;
-                println!("{}: {} formulas recomputed, {work} units of work", short(path), program.order.len());
+                let (formulas, work) = (verified.program.order.len(), verified.work);
+                println!("{}: {formulas} formulas recomputed, {work} units of work", short(path));
             }
             Err(refusal) => println!(
                 "{}: {} {}!{} {} | {}",

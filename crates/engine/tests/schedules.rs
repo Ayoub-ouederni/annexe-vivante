@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use engine::refusal::cell_name;
 use engine::{DueProblem, Plan, Schedule};
 
 fn dues(schedule: &Schedule, total: i128) -> Vec<i128> {
@@ -17,7 +18,16 @@ fn the_film_template_pays_the_announced_amounts() {
     assert_eq!(film.formulas, 8);
     assert_eq!(film.workbook.sheet_name(film.total_at), b"Recoupment schedule");
     let names: Vec<String> = film.plan.lines.iter().map(|line| text(&line.name)).collect();
-    assert_eq!(names, ["Northlight Distribution", "Investors", "Maya Lind, producer", "Tom Okafor, director", "Ines Duarte, composer"]);
+    assert_eq!(
+        names,
+        [
+            "Northlight Distribution",
+            "Investors",
+            "Maya Lind, producer",
+            "Tom Okafor, director",
+            "Ines Duarte, composer"
+        ]
+    );
 }
 
 #[test]
@@ -44,7 +54,9 @@ fn a_hand_made_schedule_works_too() {
 
 #[test]
 fn cents_are_cut_down_and_never_created() {
-    let schedule = small_with(&[("B2", "0.333333", ""), ("B5", "=B1*B2", "333.333"), ("B7", "=B1-B5-B6", "166.667")]).read().unwrap();
+    let schedule = small_with(&[("B2", "0.333333", ""), ("B5", "=B1*B2", "333.333"), ("B7", "=B1-B5-B6", "166.667")])
+        .read()
+        .unwrap();
     let dues = schedule.plan.dues(10_000_001).unwrap();
     assert_eq!(dues, [3_333_330, 6_666_670, 0]);
     assert!(dues.iter().sum::<i128>() <= 10_000_001);
@@ -63,9 +75,17 @@ fn a_problem_that_appears_later_is_reported_not_paid() {
 fn the_layout_is_free() {
     // Table on another sheet, columns in another order, extra columns, capitals and spaces.
     let table = [
-        ("B2", " STELLAR address ", ""), ("C2", "Notes", ""), ("D2", "PAYEE", ""), ("E2", "due TO date", ""),
-        ("B3", ALICE, ""), ("C3", "hello", ""), ("D3", "Alice", ""), ("E3", "=Terms!C9/2", "50"),
-        ("B4", ALICE, ""), ("D4", "Alice again", ""), ("E4", "=Terms!C9/4", "25"),
+        ("B2", " STELLAR address ", ""),
+        ("C2", "Notes", ""),
+        ("D2", "PAYEE", ""),
+        ("E2", "due TO date", ""),
+        ("B3", ALICE, ""),
+        ("C3", "hello", ""),
+        ("D3", "Alice", ""),
+        ("E3", "=Terms!C9/2", "50"),
+        ("B4", ALICE, ""),
+        ("D4", "Alice again", ""),
+        ("E4", "=Terms!C9/4", "25"),
         ("D6", "Not a payee: the table ended above", ""),
     ];
     let book = Book::new(&[("B9", "total received to DATE ", ""), ("C9", "100", "")]).sheet("People", "", &table);
@@ -115,14 +135,26 @@ fn a_file_without_any_result_was_never_opened_by_a_spreadsheet() {
 
 #[test]
 fn too_many_payees_or_cells() {
-    let mut lines: Vec<(String, String)> = vec![("A1".into(), "Total received to date".into()), ("B1".into(), "0".into())];
-    lines.extend([("A2", "Payee"), ("B2", "Due to date"), ("C2", "Stellar address")].map(|(a, b)| (a.into(), b.into())));
+    let mut lines: Vec<(String, String)> =
+        vec![("A1".into(), "Total received to date".into()), ("B1".into(), "0".into())];
+    lines
+        .extend([("A2", "Payee"), ("B2", "Due to date"), ("C2", "Stellar address")].map(|(a, b)| (a.into(), b.into())));
     for row in 3..44 {
-        lines.extend([(format!("A{row}"), "Someone".into()), (format!("B{row}"), "0".into()), (format!("C{row}"), ALICE.into())]);
+        lines.extend([
+            (format!("A{row}"), "Someone".into()),
+            (format!("B{row}"), "0".into()),
+            (format!("C{row}"), ALICE.into()),
+        ]);
     }
-    let book = |lines: &[(String, String)]| Book::new(&lines.iter().map(|line| (line.0.as_str(), line.1.as_str(), "")).collect::<Vec<_>>());
+    let book = |lines: &[(String, String)]| {
+        Book::new(&lines.iter().map(|line| (line.0.as_str(), line.1.as_str(), "")).collect::<Vec<_>>())
+    };
     assert_eq!(shown(&book(&lines).read().unwrap_err()), "too_many_payees Terms!A43");
     assert_eq!(book(&lines[..lines.len() - 3]).read().unwrap().plan.lines.len(), 40);
-    lines.extend((44..2_600).map(|row| (format!("A{row}"), "1".into())));
-    assert!(shown(&book(&lines).read().unwrap_err()).starts_with("too_many_cells Terms!A"));
+    let many = |count: u32| {
+        let cells = (1..=count).map(|column| (String::from_utf8(cell_name(50, column)).unwrap(), "1".into()));
+        lines[..lines.len() - 3].iter().cloned().chain(cells).collect::<Vec<_>>()
+    };
+    assert!(shown(&book(&many(1_500)).read().unwrap_err()).starts_with("too_many_cells Terms!"));
+    assert!(book(&many(1_300)).read().is_ok());
 }

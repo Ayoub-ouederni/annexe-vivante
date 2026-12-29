@@ -30,8 +30,14 @@ pub enum Error {
 
 impl Error {
     pub const ALL: [Error; 8] = [
-        Error::DivisionByZero, Error::Value, Error::Reference, Error::NotAvailable, Error::Number, Error::Name,
-        Error::Null, Error::Unsupported,
+        Error::DivisionByZero,
+        Error::Value,
+        Error::Reference,
+        Error::NotAvailable,
+        Error::Number,
+        Error::Name,
+        Error::Null,
+        Error::Unsupported,
     ];
 
     pub const fn text(self) -> &'static [u8] {
@@ -121,6 +127,13 @@ impl Value {
         match (self, other) {
             (Value::Number(a), Value::Number(b)) => compare_numbers(*a, *b),
             (Value::Text(a), Value::Text(b)) => compare_text(a, b),
+            _ => self.compare_mixed(other),
+        }
+    }
+
+    #[inline(never)]
+    fn compare_mixed(&self, other: &Value) -> Ordering {
+        match (self, other) {
             (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
             (Value::Empty, Value::Empty) => Ordering::Equal,
             (Value::Empty, _) => other.blank().compare(other),
@@ -183,14 +196,15 @@ fn close(a: Number, b: Number) -> bool {
 }
 
 /// Two numbers that show the same 15 digits are equal.
+#[inline(never)]
 pub fn compare_numbers(a: Number, b: Number) -> Ordering {
     if a == b || a.is_zero() && b.is_zero() {
         return Ordering::Equal;
     }
-    if let (Some(x), Some(y)) = (a.to_decimal(), b.to_decimal()) {
-        if x == y {
-            return Ordering::Equal;
-        }
+    // Writing out the digits is slow, and useless for numbers further apart than this.
+    const NEAR: Number = Number::from_bits(0x3d16_849b_86a1_2b9b); // 2e-14
+    if !b.abs().mul(NEAR).less_than(a.sub(b).abs()) && a.to_decimal() == b.to_decimal() {
+        return Ordering::Equal;
     }
     if a.less_than(b) {
         Ordering::Less
@@ -199,9 +213,15 @@ pub fn compare_numbers(a: Number, b: Number) -> Ordering {
     }
 }
 
+#[inline(never)]
 pub fn compare_text(a: &[u8], b: &[u8]) -> Ordering {
-    let lower = |c: &u8| c.to_ascii_lowercase();
-    a.iter().map(lower).cmp(b.iter().map(lower))
+    for (a, b) in a.iter().zip(b) {
+        let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+        if a != b {
+            return a.cmp(&b);
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 /// Up to 15 digits, no exponent. `None` where a spreadsheet would switch to `1E+20`.
@@ -283,8 +303,14 @@ mod tests {
     #[test]
     fn writes_numbers_like_a_spreadsheet() {
         for (value, expected) in [
-            ("18400", "18400"), ("0.1", "0.1"), ("-2.50", "-2.5"), ("0.00001", "0.00001"), ("1234.5678", "1234.5678"),
-            ("100000000000", "100000000000"), ("0", "0"), ("0.30000000000000004", "0.3"),
+            ("18400", "18400"),
+            ("0.1", "0.1"),
+            ("-2.50", "-2.5"),
+            ("0.00001", "0.00001"),
+            ("1234.5678", "1234.5678"),
+            ("100000000000", "100000000000"),
+            ("0", "0"),
+            ("0.30000000000000004", "0.3"),
         ] {
             assert_eq!(number(value).display(), expected.as_bytes());
         }

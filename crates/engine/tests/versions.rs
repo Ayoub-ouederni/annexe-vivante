@@ -67,10 +67,18 @@ fn with_a_row(content: &[Line<'static>]) -> Schedule {
     let mut lines: Vec<Line> = vec![SMALL[0], SMALL[1], SMALL[2], SMALL[3]];
     lines.extend(content);
     lines.extend([
-        ("A5", "Payee", ""), ("B5", "Due to date", ""), ("C5", "Stellar address", ""),
-        ("A6", "Alice", ""), ("B6", "=B1*B2", "100"), ("C6", ALICE, ""),
-        ("A7", "Basil", ""), ("B7", "=MIN(500,B1-B6)", "500"), ("C7", BASIL, ""),
-        ("A8", "Chloe", ""), ("B8", "=B1-B6-B7", "400"), ("C8", CHLOE, ""),
+        ("A5", "Payee", ""),
+        ("B5", "Due to date", ""),
+        ("C5", "Stellar address", ""),
+        ("A6", "Alice", ""),
+        ("B6", "=B1*B2", "100"),
+        ("C6", ALICE, ""),
+        ("A7", "Basil", ""),
+        ("B7", "=MIN(500,B1-B6)", "500"),
+        ("C7", BASIL, ""),
+        ("A8", "Chloe", ""),
+        ("B8", "=B1-B6-B7", "400"),
+        ("C8", CHLOE, ""),
     ]);
     Book::new(&lines).read().unwrap()
 }
@@ -144,4 +152,15 @@ fn the_list_stops_but_the_count_goes_on() {
     let (old, new) = (Snapshot::of(&small(&lines("1"))), Snapshot::of(&small(&lines("2"))));
     let changes = old.changes_to(&new);
     assert_eq!((changes.count, changes.list.len()), (30, 20));
+}
+
+/// What does not depend on the total is replaced by its result before anything is compared.
+#[test]
+fn a_constant_written_in_another_way_changes_nobody() {
+    let old = small_with(&[]).read().unwrap();
+    let new = small_with(&[("B2", "=0.2/D2", "0.1"), ("D2", "2", "")]).read().unwrap();
+    assert_eq!(old.plan.parties(&sha256), new.plan.parties(&sha256));
+    assert_eq!(new.plan.program.order.len(), 3);
+    let changes = Snapshot::of(&old).changes_to(&Snapshot::of(&new));
+    assert_eq!(changes.count, 2);
 }

@@ -84,13 +84,20 @@ impl Book {
         let (mut sheets, mut links) = (String::new(), String::new());
         let mut parts = vec![(
             "_rels/.rels".to_string(),
-            relations(&format!(r#"<Relationship Id="rId1" Type="{RELATIONS}/officeDocument" Target="xl/workbook.xml"/>"#)),
+            relations(&format!(
+                r#"<Relationship Id="rId1" Type="{RELATIONS}/officeDocument" Target="xl/workbook.xml"/>"#
+            )),
         )];
         for (i, (name, attributes, content)) in self.sheets.iter().enumerate() {
             let id = i + 1;
             sheets += &format!(r#"<sheet name="{name}" sheetId="{id}" r:id="rId{id}" {attributes}/>"#);
-            links += &format!(r#"<Relationship Id="rId{id}" Type="{RELATIONS}/worksheet" Target="worksheets/sheet{id}.xml"/>"#);
-            parts.push((format!("xl/worksheets/sheet{id}.xml"), format!("<worksheet>{content}</worksheet>").into_bytes()));
+            links += &format!(
+                r#"<Relationship Id="rId{id}" Type="{RELATIONS}/worksheet" Target="worksheets/sheet{id}.xml"/>"#
+            );
+            parts.push((
+                format!("xl/worksheets/sheet{id}.xml"),
+                format!("<worksheet>{content}</worksheet>").into_bytes(),
+            ));
         }
         let names = &self.defined_names;
         let workbook = format!("<workbook><sheets>{sheets}</sheets><definedNames>{names}</definedNames></workbook>");
@@ -110,7 +117,8 @@ impl Book {
 }
 
 pub fn zip(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let parts: Vec<(&[u8], &[u8])> = parts.iter().map(|(name, content)| (name.as_bytes(), content.as_slice())).collect();
+    let parts: Vec<(&[u8], &[u8])> =
+        parts.iter().map(|(name, content)| (name.as_bytes(), content.as_slice())).collect();
     pack(&parts)
 }
 

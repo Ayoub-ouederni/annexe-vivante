@@ -1,7 +1,7 @@
 //! Computes one formula at a time over a grid of values.
 
 use super::{Area, Binary, Op};
-use crate::limits;
+use crate::limits::{self, price};
 use crate::number::Number;
 use crate::program::Cells;
 use crate::value::{Error, Value};
@@ -30,7 +30,7 @@ pub struct Machine<'a> {
     /// One value per cell. Formula cells not computed yet are `Empty`, which the order of
     /// calculation makes impossible to observe.
     results: &'a [Value],
-    /// Units of calculation spent so far.
+    /// Work done so far, see [`limits::WORK`].
     work: Cell<u32>,
 }
 
@@ -43,13 +43,13 @@ impl<'a> Machine<'a> {
         self.work.get()
     }
 
-    pub fn spend(&self, units: u32) {
-        self.work.set(self.work.get().saturating_add(units));
+    pub fn spend(&self, work: u32) {
+        self.work.set(self.work.get().saturating_add(work));
     }
 
     pub fn run(&self, formula: &[Op]) -> Value {
         let mut stack: Vec<Item> = Vec::with_capacity(8);
-        self.spend(formula.len() as u32);
+        self.spend(formula.len() as u32 * price::STEP);
         for (i, op) in formula.iter().enumerate() {
             let result = match op {
                 Op::Area(area, _) => Item::Area(*area),
@@ -146,21 +146,28 @@ impl<'a> Machine<'a> {
     }
 
     pub fn cell(&self, sheet: u16, row: u32, column: u32) -> &'a Value {
-        self.spend(1);
         const EMPTY: &Value = &Value::Empty;
-        self.cells.find(sheet, row, column).map_or(EMPTY, |i| &self.results[i])
+        let value = self.cells.find(sheet, row, column).and_then(|i| self.results.get(i)).unwrap_or(EMPTY);
+        self.spend(cost(value));
+        value
     }
 
     /// Shows every non-empty cell of an area, in reading order, until `see` returns `false`.
     pub fn visit(&self, area: &Area, see: &mut dyn FnMut(u32, u32, &'a Value) -> bool) {
         self.cells.each(area, &mut |i| {
-            self.spend(1);
             let at = self.cells.position(i);
-            match &self.results[i] {
-                Value::Empty => true,
-                value => see(at.row - area.first_row, at.column - area.first_column, value),
-            }
+            let value = &self.results[i];
+            self.spend(cost(value));
+            value.is_empty() || see(at.row - area.first_row, at.column - area.first_column, value)
         });
+    }
+}
+
+/// The work to look at a value. Comparing long texts takes time.
+fn cost(value: &Value) -> u32 {
+    match value {
+        Value::Text(text) => price::STEP + text.len() as u32 / 4 * price::FOUR_TEXT_BYTES,
+        _ => price::STEP,
     }
 }
 

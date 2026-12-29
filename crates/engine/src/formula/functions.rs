@@ -7,6 +7,7 @@
 use super::machine::{power, Item, Machine};
 use super::parse::Problem;
 use super::Area;
+use crate::limits::price;
 use crate::number::{Number, Rounding};
 use crate::refusal::Reason;
 use crate::value::{Error, Value};
@@ -252,9 +253,24 @@ fn count_all(m: &Machine, a: &[Item]) -> Item {
 
 fn sorted(m: &Machine, a: &[Item]) -> Result<Vec<Number>, Error> {
     let mut all = numbers(m, a)?;
-    m.spend(all.len() as u32 * 4);
-    all.sort_unstable_by(|a, b| if a.less_than(*b) { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater });
+    m.spend(all.len() as u32 * 4 * price::STEP);
+    sort(&mut all);
     Ok(all)
+}
+
+/// Shell's sort: a few lines, and fast enough for the few thousand cells of a schedule.
+fn sort(numbers: &mut [Number]) {
+    for gap in [701, 301, 132, 57, 23, 10, 4, 1] {
+        for i in gap..numbers.len() {
+            let moved = numbers[i];
+            let mut at = i;
+            while at >= gap && moved.less_than(numbers[at - gap]) {
+                numbers[at] = numbers[at - gap];
+                at -= gap;
+            }
+            numbers[at] = moved;
+        }
+    }
 }
 
 fn median(m: &Machine, a: &[Item]) -> Item {
@@ -550,7 +566,10 @@ fn search(m: &Machine, wanted: &Value, line: &Area, kind: Search) -> Result<u32,
         }
     }
     let same_type = |value: &Value| {
-        matches!((value, wanted), (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_)))
+        matches!(
+            (value, wanted),
+            (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_))
+        )
     };
     let (mut found, mut previous, mut disorder) = (None, None::<&Value>, false);
     m.visit(line, &mut |row, column, value| {
@@ -682,7 +701,8 @@ fn sum_product(m: &Machine, a: &[Item]) -> Item {
         m.visit(first, &mut |row, column, value| {
             let mut product = Number::ONE;
             for (i, area) in areas.iter().enumerate() {
-                let value = if i == 0 { value } else { m.cell(area.sheet, area.first_row + row, area.first_column + column) };
+                let value =
+                    if i == 0 { value } else { m.cell(area.sheet, area.first_row + row, area.first_column + column) };
                 match value {
                     Value::Number(number) => product = product.mul(*number),
                     Value::Error(error) => {
@@ -797,17 +817,32 @@ fn sum_ifs(m: &Machine, a: &[Item]) -> Item {
 
 fn sum_where(m: &Machine, summed: &Area, tests: &[(Area, Criterion)]) -> Result<Number, Error> {
     let (mut total, mut problem) = (Number::ZERO, None);
-    m.visit(summed, &mut |row, column, value| {
-        let selected = tests.iter().all(|(tested, criterion)| {
-            let value = m.cell(tested.sheet, tested.first_row + row, tested.first_column + column);
+    let same_place = |area: &Area, row, column| m.cell(area.sheet, area.first_row + row, area.first_column + column);
+    // Walk through one area, and look at the others only where its criterion holds. The
+    // walk does not show empty cells: it must be an area where they are not selected.
+    let lead = tests.iter().position(|(_, criterion)| !criterion.holds_for_empty());
+    let walked = lead.and_then(|lead| tests.get(lead)).map_or(summed, |(area, _)| area);
+    m.visit(walked, &mut |row, column, seen| {
+        if let Some((_, criterion)) = lead.and_then(|lead| tests.get(lead)) {
+            if criterion.is_doubtful(seen) {
+                problem = Some(Error::Unsupported);
+            }
+            if !criterion.holds(seen) {
+                return problem.is_none();
+            }
+        }
+        for (_, (area, criterion)) in tests.iter().enumerate().filter(|(i, _)| Some(*i) != lead) {
+            let value = same_place(area, row, column);
             if criterion.is_doubtful(value) {
                 problem = Some(Error::Unsupported);
             }
-            criterion.holds(value)
-        });
-        match value {
-            Value::Number(number) if selected => total = total.add(*number),
-            Value::Error(error) if selected => problem = problem.or(Some(*error)),
+            if !criterion.holds(value) {
+                return problem.is_none();
+            }
+        }
+        match same_place(summed, row, column) {
+            Value::Number(number) => total = total.add(*number),
+            Value::Error(error) => problem = problem.or(Some(*error)),
             _ => {}
         }
         problem.is_none()

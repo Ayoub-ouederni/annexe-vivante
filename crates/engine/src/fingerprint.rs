@@ -4,6 +4,9 @@
 //! to the total. Two cells with the same fingerprint give the same result for every possible
 //! total, wherever they sit on the sheet. That is how the contract knows, without guessing,
 //! whose pay a new version changes.
+//!
+//! What does not depend on the total was already replaced by its result, see
+//! [`Program::fold`]: writing `=0.2*2` instead of `0.4` changes nobody's pay.
 
 use crate::codec::Writer;
 use crate::formula::{Op, Reading};

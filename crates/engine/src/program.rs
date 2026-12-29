@@ -4,7 +4,7 @@
 //! a list, with no recursion: a chain of a thousand cells cannot exhaust the stack.
 
 use crate::formula::{Area, Machine, Op};
-use crate::limits;
+use crate::limits::{self, price};
 use crate::number::Number;
 use crate::refusal::{Position, Reason};
 use crate::value::{Error, Value};
@@ -14,17 +14,23 @@ use alloc::{vec, vec::Vec};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cells {
     positions: Vec<Position>,
-    /// The first cell of each row, as (sheet, row, index).
-    rows: Vec<(u16, u32, u32)>,
+    /// The first cell of each row, as (sheet and row, index).
+    rows: Vec<(u64, u32)>,
+}
+
+/// Sheet and row in one number, in reading order.
+fn row_key(sheet: u16, row: u32) -> u64 {
+    (sheet as u64) << 32 | row as u64
 }
 
 impl Cells {
     /// `positions` must be strictly increasing.
     pub fn new(positions: Vec<Position>) -> Self {
-        let mut rows: Vec<(u16, u32, u32)> = Vec::with_capacity(positions.len() / 2 + 1);
+        let mut rows: Vec<(u64, u32)> = Vec::with_capacity(positions.len() / 2 + 1);
         for (i, at) in positions.iter().enumerate() {
-            if rows.last().is_none_or(|last| (last.0, last.1) != (at.sheet, at.row)) {
-                rows.push((at.sheet, at.row, i as u32));
+            let key = row_key(at.sheet, at.row);
+            if rows.last().is_none_or(|last| last.0 != key) {
+                rows.push((key, i as u32));
             }
         }
         Cells { positions, rows }
@@ -42,43 +48,59 @@ impl Cells {
         self.positions[index]
     }
 
-    /// The first of `rows` at or after a given row.
-    fn row_from(&self, sheet: u16, row: u32) -> usize {
-        self.rows.partition_point(|line| (line.0, line.1) < (sheet, row))
-    }
-
-    fn row_range(&self, line: usize) -> (usize, usize) {
-        let end = self.rows.get(line + 1).map_or(self.positions.len(), |next| next.2 as usize);
-        (self.rows[line].2 as usize, end)
-    }
-
-    pub fn find(&self, sheet: u16, row: u32, column: u32) -> Option<usize> {
-        let line = self.row_from(sheet, row);
-        if self.rows.get(line).is_none_or(|found| (found.0, found.1) != (sheet, row)) {
-            return None;
+    /// The index of the first cell at or after a place.
+    #[inline(never)]
+    fn first_from(&self, sheet: u16, row: u32, column: u32) -> usize {
+        let key = row_key(sheet, row);
+        let line = self.rows.partition_point(|line| line.0 < key);
+        let start = |line: usize| self.rows.get(line).map_or(self.positions.len(), |line| line.1 as usize);
+        match self.rows.get(line) {
+            Some(found) if found.0 == key => {
+                let row = self.positions.get(start(line)..start(line + 1)).unwrap_or_default();
+                start(line) + row.partition_point(|at| at.column < column)
+            }
+            _ => start(line),
         }
-        let (start, end) = self.row_range(line);
-        self.positions[start..end].binary_search_by_key(&column, |at| at.column).ok().map(|i| start + i)
+    }
+
+    #[inline(never)]
+    pub fn find(&self, sheet: u16, row: u32, column: u32) -> Option<usize> {
+        let index = self.first_from(sheet, row, column);
+        (self.positions.get(index)? == &Position { sheet, row, column }).then_some(index)
     }
 
     /// Calls `see` with the index of each cell of an area, until it returns `false`.
+    #[inline(never)]
     pub fn each(&self, area: &Area, see: &mut dyn FnMut(usize) -> bool) {
-        let mut line = self.row_from(area.sheet, area.first_row);
-        while let Some((sheet, row, _)) = self.rows.get(line) {
-            if *sheet != area.sheet || *row > area.last_row {
+        let mut next = self.first_from(area.sheet, area.first_row, area.first_column);
+        while let Some(index) = self.next_in(area, next) {
+            if !see(index) {
                 return;
             }
-            let (start, end) = self.row_range(line);
-            let skipped = self.positions[start..end].partition_point(|at| at.column < area.first_column);
-            for i in start + skipped..end {
-                if self.positions[i].column > area.last_column {
-                    break;
+            next = index + 1;
+        }
+    }
+
+    /// The first cell of an area from an index on.
+    #[inline(never)]
+    fn next_in(&self, area: &Area, mut from: usize) -> Option<usize> {
+        const STEPS: usize = 16;
+        let last = row_key(area.sheet, area.last_row);
+        loop {
+            for (skipped, at) in self.positions.get(from..)?.iter().take(STEPS).enumerate() {
+                if row_key(at.sheet, at.row) > last {
+                    return None;
                 }
-                if !see(i) {
-                    return;
+                if at.column >= area.first_column && at.column <= area.last_column {
+                    return Some(from + skipped);
                 }
             }
-            line += 1;
+            // In a wide table, jumping costs less than walking.
+            let at = self.positions.get(from + STEPS)?;
+            if row_key(at.sheet, at.row) > last {
+                return None;
+            }
+            from = self.first_from(area.sheet, at.row + (at.column > area.last_column) as u32, area.first_column);
         }
     }
 }
@@ -89,6 +111,73 @@ pub enum Content {
     Formula(Vec<Op>),
     /// The cell that receives the real total.
     Total,
+}
+
+fn formula_of((index, content): (u32, &Content)) -> Option<(u32, &Vec<Op>)> {
+    match content {
+        Content::Formula(ops) => Some((index, ops)),
+        _ => None,
+    }
+}
+
+/// Calls `see` with every one of `cells` that a formula reads.
+#[inline(never)]
+fn each_source(cells: &Cells, formula: &[Op], see: &mut dyn FnMut(usize)) {
+    for op in formula {
+        if let Op::Area(area, _) = op {
+            cells.each(area, &mut |source| {
+                see(source);
+                true
+            });
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    New,
+    Open,
+    Done,
+}
+
+enum Step {
+    Open(u32),
+    /// Everything this formula reads was dealt with.
+    Close(u32),
+}
+
+/// The search for an order of calculation. Cells are numbered among the formulas.
+struct Walk<'a> {
+    cells: &'a Cells,
+    formulas: &'a [&'a Vec<Op>],
+    states: Vec<State>,
+    waiting: Vec<Step>,
+    /// The work of following the links between cells.
+    links: u32,
+}
+
+impl Walk<'_> {
+    #[inline(never)]
+    fn open(&mut self, cell: usize) -> Result<(), Stuck> {
+        let stuck = |reason| Err(Stuck { reason, at: self.cells.position(cell) });
+        match self.states[cell] {
+            State::Done => return Ok(()),
+            State::Open => return stuck(Reason::CircularFormula),
+            State::New => self.states[cell] = State::Open,
+        }
+        self.waiting.push(Step::Close(cell as u32));
+        let (states, waiting, links) = (&self.states, &mut self.waiting, &mut self.links);
+        each_source(self.cells, self.formulas[cell], &mut |source| {
+            *links = links.saturating_add(price::LINK);
+            if states[source] != State::Done && *links <= limits::WORK {
+                waiting.push(Step::Open(source as u32));
+            }
+        });
+        if self.links > limits::WORK {
+            return stuck(Reason::TooMuchWork);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,74 +208,28 @@ impl Program {
         Ok(program)
     }
 
-    /// Calls `see` with every cell that a cell reads directly.
-    pub fn each_source(&self, index: usize, see: &mut dyn FnMut(usize)) {
-        if let Content::Formula(ops) = &self.contents[index] {
-            for op in ops {
-                if let Op::Area(area, _) = op {
-                    self.cells.each(area, &mut |source| {
-                        see(source);
-                        true
-                    });
-                }
-            }
-        }
-    }
-
-    fn is_formula(&self, index: usize) -> bool {
-        matches!(self.contents[index], Content::Formula(_))
-    }
-
-    /// Walks the formulas depth first, with an explicit stack.
+    /// Finds an order of calculation: walks the formulas depth first, with its own stack.
     fn sort(&self) -> Result<Vec<u32>, Stuck> {
-        #[derive(Clone, Copy, PartialEq)]
-        enum State {
-            New,
-            Open,
-            Done,
-        }
-        struct Frame {
-            cell: usize,
-            sources: Vec<u32>,
-        }
-        let mut states = vec![State::New; self.cells.len()];
-        let mut order = Vec::new();
-        let mut stack: Vec<Frame> = Vec::new();
-        let mut links = 0u32;
-        let mut open = |cell: usize, states: &mut Vec<State>| {
-            states[cell] = State::Open;
-            let mut sources = Vec::new();
-            self.each_source(cell, &mut |source| {
-                links = links.saturating_add(1);
-                if self.is_formula(source) && links <= limits::WORK {
-                    sources.push(source as u32);
-                }
-            });
-            if links > limits::WORK {
-                return Err(Stuck { reason: Reason::TooMuchWork, at: self.cells.position(cell) });
-            }
-            Ok(Frame { cell, sources })
+        // Only formulas matter here. With a list of their own, adding up 400 typed amounts
+        // costs nothing at this stage.
+        let (indexes, formulas): (Vec<u32>, Vec<&Vec<Op>>) = (0..).zip(&self.contents).filter_map(formula_of).unzip();
+        let cells = Cells::new(indexes.iter().map(|i| self.cells.position(*i as usize)).collect());
+        let mut walk = Walk {
+            cells: &cells,
+            formulas: &formulas,
+            states: vec![State::New; formulas.len()],
+            waiting: Vec::new(),
+            links: 0,
         };
-        for start in 0..self.cells.len() {
-            if states[start] != State::New || !self.is_formula(start) {
-                continue;
-            }
-            stack.push(open(start, &mut states)?);
-            while let Some(frame) = stack.last_mut() {
-                let Some(source) = frame.sources.pop() else {
-                    states[frame.cell] = State::Done;
-                    order.push(frame.cell as u32);
-                    stack.pop();
-                    continue;
-                };
-                match states[source as usize] {
-                    State::Done => {}
-                    State::Open => {
-                        return Err(Stuck { reason: Reason::CircularFormula, at: self.cells.position(source as usize) })
-                    }
-                    State::New => {
-                        let next = open(source as usize, &mut states)?;
-                        stack.push(next);
+        let mut order = Vec::with_capacity(formulas.len());
+        for start in 0..formulas.len() {
+            walk.waiting.push(Step::Open(start as u32));
+            while let Some(step) = walk.waiting.pop() {
+                match step {
+                    Step::Open(cell) => walk.open(cell as usize)?,
+                    Step::Close(cell) => {
+                        walk.states[cell as usize] = State::Done;
+                        order.push(indexes[cell as usize]);
                     }
                 }
             }
@@ -224,6 +267,26 @@ impl Program {
         Ok(Run { values, work })
     }
 
+    /// Replaces every formula that does not depend on the total by its result.
+    ///
+    /// A list of 400 expenses behind one amount to pay back is added up once, when the file
+    /// is read, and never again.
+    pub fn fold(&mut self, values: Vec<Value>) {
+        let mut varies: Vec<bool> = self.contents.iter().map(|content| matches!(content, Content::Total)).collect();
+        for index in core::mem::take(&mut self.order) {
+            let i = index as usize;
+            let mut found = false;
+            let Content::Formula(ops) = &self.contents[i] else { continue };
+            each_source(&self.cells, ops, &mut |source| found |= varies[source]);
+            if found {
+                varies[i] = true;
+                self.order.push(index);
+            } else {
+                self.contents[i] = Content::Value(values[i].clone());
+            }
+        }
+    }
+
     /// Keeps only the cells that the `roots` depend on. Returns the new index of each root.
     pub fn prune(&self, roots: &[usize]) -> (Program, Vec<usize>) {
         const UNUSED: u32 = u32::MAX;
@@ -233,7 +296,8 @@ impl Program {
             index[*root] = 0;
         }
         while let Some(cell) = waiting.pop() {
-            self.each_source(cell, &mut |source| {
+            let Content::Formula(ops) = &self.contents[cell] else { continue };
+            each_source(&self.cells, ops, &mut |source| {
                 if index[source] == UNUSED {
                     index[source] = 0;
                     waiting.push(source);

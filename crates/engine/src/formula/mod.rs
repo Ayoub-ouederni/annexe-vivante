@@ -7,7 +7,7 @@ pub mod token;
 
 pub use functions::Function;
 pub use machine::{Item, Machine};
-pub use parse::{compile, DefinedName, Names, Problem};
+pub use parse::{compile, Names, Problem};
 
 use crate::number::Number;
 use crate::refusal::Text;
@@ -79,7 +79,17 @@ pub enum Binary {
 
 impl Binary {
     pub const ALL: [Binary; 12] = [
-        Binary::Add, Binary::Subtract, Binary::Multiply, Binary::Divide, Binary::Power, Binary::Join, Binary::Equal,
-        Binary::NotEqual, Binary::Less, Binary::LessOrEqual, Binary::Greater, Binary::GreaterOrEqual,
+        Binary::Add,
+        Binary::Subtract,
+        Binary::Multiply,
+        Binary::Divide,
+        Binary::Power,
+        Binary::Join,
+        Binary::Equal,
+        Binary::NotEqual,
+        Binary::Less,
+        Binary::LessOrEqual,
+        Binary::Greater,
+        Binary::GreaterOrEqual,
     ];
 }

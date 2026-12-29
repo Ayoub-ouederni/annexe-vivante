@@ -10,18 +10,20 @@ use alloc::vec::Vec;
 
 /// A name given to a cell, a range or a number, such as `Commission`.
 #[derive(Clone, Debug)]
-pub struct DefinedName {
-    pub name: Text,
+struct DefinedName {
+    name: Text,
     /// Set when the name exists on one sheet only.
-    pub sheet: Option<u16>,
-    pub formula: Text,
+    sheet: Option<u16>,
+    /// `None` if it stands for something else: only a formula that uses it is refused.
+    meaning: Option<Op>,
 }
 
 /// What a formula may refer to by name.
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     pub sheets: Vec<Text>,
-    pub defined: Vec<DefinedName>,
+    /// In lower case, sorted by name, then by sheet.
+    defined: Vec<DefinedName>,
 }
 
 /// Why a formula cannot be used, and the piece of it that is at fault.
@@ -31,17 +33,64 @@ pub struct Problem {
     pub found: Text,
 }
 
+impl DefinedName {
+    fn key(&self) -> (&[u8], Option<u16>) {
+        (&self.name, self.sheet)
+    }
+}
+
 impl Names {
+    pub fn count(&self) -> usize {
+        self.defined.len()
+    }
+
+    /// Gives a meaning to a name. `false` if it already has one, or if there are too many.
+    /// The sheets must be known.
+    pub fn define(&mut self, name: &[u8], sheet: Option<u16>, formula: &[u8]) -> bool {
+        let defined = DefinedName { name: name.to_ascii_lowercase(), sheet, meaning: self.meaning(formula) };
+        let place = self.defined.partition_point(|other| other.key() < defined.key());
+        let known = self.defined.get(place).is_some_and(|other| other.key() == defined.key());
+        if known || self.defined.len() == limits::DEFINED_NAMES {
+            return false;
+        }
+        self.defined.insert(place, defined);
+        true
+    }
+
     pub fn sheet(&self, name: &[u8]) -> Option<u16> {
         self.sheets.iter().position(|sheet| sheet.eq_ignore_ascii_case(name)).map(|i| i as u16)
     }
 
     /// A name of the current sheet wins over one of the whole workbook.
     fn defined(&self, name: &[u8], sheet: u16) -> Option<&DefinedName> {
-        let matches = |wanted: Option<u16>| {
-            self.defined.iter().find(move |d| d.sheet == wanted && d.name.eq_ignore_ascii_case(name))
+        let name = name.to_ascii_lowercase();
+        let find = |sheet| {
+            let key = (name.as_slice(), sheet);
+            let place = self.defined.partition_point(|other| other.key() < key);
+            self.defined.get(place).filter(|other| other.key() == key)
         };
-        matches(Some(sheet)).or_else(|| matches(None))
+        find(Some(sheet)).or_else(|| find(None))
+    }
+
+    /// A name can stand for a number, a cell or a range. No expression, and no reference
+    /// that would move with the cell that uses it.
+    fn meaning(&self, formula: &[u8]) -> Option<Op> {
+        if formula.len() > limits::DEFINITION_BYTES {
+            return None;
+        }
+        let mut parser = Parser::new(formula, self, 0);
+        parser.advance()?;
+        match &parser.token {
+            Token::Number(digits) => Number::parse(digits).map(Op::Number),
+            Token::Sheet(name) => {
+                let sheet = self.sheet(name)?;
+                parser.advance()?;
+                let Token::Corner(corner) = parser.token else { return None };
+                parser.area(sheet, corner)?;
+                (corner.is_fixed() && matches!(parser.token, Token::End)).then(|| parser.output.pop())?
+            }
+            _ => None,
+        }
     }
 }
 
@@ -49,25 +98,28 @@ pub fn compile(formula: &[u8], names: &Names, sheet: u16) -> Result<Vec<Op>, Pro
     if formula.len() > limits::FORMULA_BYTES {
         return Err(Problem { reason: Reason::TooMuchWork, found: formula.to_vec() });
     }
-    let mut parser = Parser::new(formula, names, sheet)?;
-    parser.expression(0)?;
-    if parser.token != Token::End {
-        return Err(parser.unsupported());
+    let mut parser = Parser::new(formula, names, sheet);
+    if parser.whole().is_some() {
+        return Ok(parser.output);
     }
-    Ok(parser.output)
+    let unsupported = || Problem { reason: Reason::UnsupportedFormula, found: formula.to_vec() };
+    Err(parser.problem.unwrap_or_else(unsupported))
 }
 
+/// The parser stops at the first thing it does not understand, with `None`. If there is
+/// more to say than "unsupported formula", it is in `problem`.
 struct Parser<'a> {
-    source: &'a [u8],
     tokens: Tokens<'a>,
     token: Token<'a>,
     names: &'a Names,
     sheet: u16,
     depth: u32,
     output: Vec<Op>,
+    problem: Option<Problem>,
 }
 
 /// How tightly each operator holds, from loosest to tightest.
+#[inline(never)]
 fn binary(token: &Token) -> Option<(Binary, u8)> {
     Some(match token {
         Token::Symbol(b'=') => (Binary::Equal, 1),
@@ -90,180 +142,203 @@ fn binary(token: &Token) -> Option<(Binary, u8)> {
 const SIGN_STRENGTH: u8 = 6;
 
 impl<'a> Parser<'a> {
-    fn new(source: &'a [u8], names: &'a Names, sheet: u16) -> Result<Self, Problem> {
-        let mut parser =
-            Parser { source, tokens: Tokens::new(source), token: Token::End, names, sheet, depth: 0, output: Vec::new() };
-        parser.advance()?;
-        Ok(parser)
+    fn new(source: &'a [u8], names: &'a Names, sheet: u16) -> Self {
+        let tokens = Tokens::new(source);
+        Parser { tokens, token: Token::End, names, sheet, depth: 0, output: Vec::new(), problem: None }
     }
 
-    fn unsupported(&self) -> Problem {
-        Problem { reason: Reason::UnsupportedFormula, found: self.source.to_vec() }
+    #[inline(never)]
+    fn whole(&mut self) -> Option<()> {
+        self.advance()?;
+        self.expression(0)?;
+        matches!(self.token, Token::End).then_some(())
     }
 
-    fn advance(&mut self) -> Result<(), Problem> {
-        self.token = self.tokens.next().ok_or_else(|| self.unsupported())?;
-        Ok(())
+    #[inline(never)]
+    fn advance(&mut self) -> Option<()> {
+        self.token = self.tokens.token()?;
+        Some(())
     }
 
-    fn expect(&mut self, symbol: u8) -> Result<(), Problem> {
-        if self.token != Token::Symbol(symbol) {
-            return Err(self.unsupported());
-        }
+    #[inline(never)]
+    fn write(&mut self, op: Op) {
+        self.output.push(op);
+    }
+
+    /// Writes an operand and moves on.
+    fn single(&mut self, op: Op) -> Option<()> {
+        self.write(op);
         self.advance()
     }
 
-    /// Reads operands and operators, stopping at operators weaker than `weakest`.
-    fn expression(&mut self, weakest: u8) -> Result<(), Problem> {
-        self.depth += 1;
-        if self.depth > limits::FORMULA_DEPTH {
-            return Err(self.unsupported());
-        }
-        match self.token {
-            Token::Symbol(b'-') => {
-                self.advance()?;
-                self.expression(SIGN_STRENGTH)?;
-                self.output.push(Op::Negate);
-            }
-            Token::Symbol(b'+') => {
-                self.advance()?;
-                self.expression(SIGN_STRENGTH)?;
-            }
-            _ => self.operand()?,
-        }
-        loop {
-            if self.token == Token::Symbol(b'%') {
-                self.advance()?;
-                self.output.push(Op::Percent);
-                continue;
-            }
-            let Some((operator, strength)) = binary(&self.token) else { break };
-            if strength < weakest {
-                break;
-            }
-            self.advance()?;
-            self.expression(strength + 1)?;
-            self.output.push(Op::Binary(operator));
-        }
-        self.depth -= 1;
-        Ok(())
+    #[inline(never)]
+    fn fail<T>(&mut self, reason: Reason, found: &[u8]) -> Option<T> {
+        self.problem = Some(Problem { reason, found: found.to_vec() });
+        None
     }
 
-    fn operand(&mut self) -> Result<(), Problem> {
+    /// Whether the current token is this symbol. If so, moves on.
+    #[inline(never)]
+    fn take(&mut self, symbol: u8) -> Option<bool> {
+        let found = matches!(self.token, Token::Symbol(other) if other == symbol);
+        if found {
+            self.advance()?;
+        }
+        Some(found)
+    }
+
+    fn expect(&mut self, symbol: u8) -> Option<()> {
+        self.take(symbol)?.then_some(())
+    }
+
+    /// Reads operands and operators, stopping at operators weaker than `weakest`.
+    #[inline(never)]
+    fn expression(&mut self, weakest: u8) -> Option<()> {
+        if self.depth >= limits::FORMULA_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        match self.token {
+            Token::Symbol(sign @ (b'-' | b'+')) => self.signed(sign)?,
+            _ => self.operand()?,
+        }
+        while self.operator(weakest)? {}
+        self.depth -= 1;
+        Some(())
+    }
+
+    #[inline(never)]
+    fn signed(&mut self, sign: u8) -> Option<()> {
+        self.advance()?;
+        self.expression(SIGN_STRENGTH)?;
+        if sign == b'-' {
+            self.write(Op::Negate);
+        }
+        Some(())
+    }
+
+    /// Reads an operator and what follows it, unless it is weaker than `weakest`.
+    #[inline(never)]
+    fn operator(&mut self, weakest: u8) -> Option<bool> {
+        if self.take(b'%')? {
+            self.write(Op::Percent);
+            return Some(true);
+        }
+        let Some((operator, strength)) = binary(&self.token).filter(|found| found.1 >= weakest) else {
+            return Some(false);
+        };
+        self.advance()?;
+        self.expression(strength + 1)?;
+        self.write(Op::Binary(operator));
+        Some(true)
+    }
+
+    #[inline(never)]
+    fn operand(&mut self) -> Option<()> {
+        if let Token::Corner(corner) = self.token {
+            return self.area(self.sheet, corner);
+        }
         match core::mem::replace(&mut self.token, Token::End) {
-            Token::Number(digits) => {
-                let number = Number::parse(digits)
-                    .ok_or_else(|| Problem { reason: Reason::NumberOutOfRange, found: digits.to_vec() })?;
-                self.output.push(Op::Number(number));
-                self.advance()
-            }
-            Token::Text(text) => {
-                self.output.push(Op::Text(text));
-                self.advance()
-            }
-            Token::Error(text) => {
-                self.output.push(Op::Error(Error::parse(text).ok_or_else(|| self.unsupported())?));
-                self.advance()
-            }
+            Token::Number(digits) => self.number(digits),
+            Token::Text(text) => self.single(Op::Text(text)),
+            Token::Error(text) => self.single(Op::Error(Error::parse(text)?)),
             Token::Symbol(b'(') => {
                 self.advance()?;
                 self.expression(0)?;
                 self.expect(b')')
             }
-            Token::Sheet(name) => {
-                let sheet = self.names.sheet(&name).ok_or_else(|| self.unsupported())?;
-                self.advance()?;
-                match self.token {
-                    Token::Corner(corner) => self.area(sheet, corner),
-                    _ => Err(self.unsupported()),
-                }
-            }
-            Token::Corner(corner) => self.area(self.sheet, corner),
+            Token::Sheet(name) => self.on_sheet(&name),
             Token::Function(name) => self.call(name),
             Token::Word(word) => self.word(word),
-            _ => Err(self.unsupported()),
+            _ => None,
         }
     }
 
-    fn area(&mut self, sheet: u16, first: Corner) -> Result<(), Problem> {
+    #[inline(never)]
+    fn number(&mut self, digits: &[u8]) -> Option<()> {
+        match Number::parse(digits) {
+            Some(number) => self.single(Op::Number(number)),
+            None => self.fail(Reason::NumberOutOfRange, digits),
+        }
+    }
+
+    #[inline(never)]
+    fn on_sheet(&mut self, name: &[u8]) -> Option<()> {
+        let sheet = self.names.sheet(name)?;
+        self.advance()?;
+        match self.token {
+            Token::Corner(corner) => self.area(sheet, corner),
+            _ => None,
+        }
+    }
+
+    #[inline(never)]
+    fn area(&mut self, sheet: u16, first: Corner) -> Option<()> {
         self.advance()?;
         let mut last = first;
-        if self.token == Token::Symbol(b':') {
-            self.advance()?;
-            let Token::Corner(corner) = self.token else { return Err(self.unsupported()) };
+        if self.take(b':')? {
+            let Token::Corner(corner) = self.token else { return None };
             last = corner;
             self.advance()?;
         }
-        let area = rectangle(sheet, first, last).ok_or_else(|| self.unsupported())?;
-        self.output.push(Op::Area(area, Reading::Grid));
-        Ok(())
+        self.write(Op::Area(rectangle(sheet, first, last)?, Reading::Grid));
+        Some(())
     }
 
-    fn call(&mut self, name: &'a [u8]) -> Result<(), Problem> {
-        let function = Function::find(name)?;
+    #[inline(never)]
+    fn call(&mut self, name: &'a [u8]) -> Option<()> {
+        let function = match Function::find(name) {
+            Ok(function) => function,
+            Err(problem) => {
+                self.problem = Some(problem);
+                return None;
+            }
+        };
         self.advance()?;
         let mut count = 0u8;
-        if self.token == Token::Symbol(b')') {
-            self.advance()?;
-        } else {
+        if !self.take(b')')? {
             loop {
-                let start = self.output.len();
-                if matches!(self.token, Token::Symbol(b',' | b')')) {
-                    self.output.push(Op::Missing);
-                } else {
-                    self.expression(0)?;
-                }
-                // An area given alone to `SUM` and the like is only read for its numbers.
-                if let [Op::Area(_, reading)] = &mut self.output[start..] {
-                    if function.reads_numbers(count) {
-                        *reading = Reading::Numbers;
-                    }
-                }
-                count = count.checked_add(1).ok_or_else(|| self.unsupported())?;
-                match self.token {
-                    Token::Symbol(b',') => self.advance()?,
-                    Token::Symbol(b')') => break self.advance()?,
-                    _ => return Err(self.unsupported()),
+                self.argument(function, count)?;
+                count = count.checked_add(1)?;
+                if !self.take(b',')? {
+                    break self.expect(b')')?;
                 }
             }
         }
         if !function.accepts(count) {
-            return Err(self.unsupported());
+            return None;
         }
-        self.output.push(Op::Call(function, count));
-        Ok(())
+        self.write(Op::Call(function, count));
+        Some(())
+    }
+
+    #[inline(never)]
+    fn argument(&mut self, function: Function, position: u8) -> Option<()> {
+        let start = self.output.len();
+        if matches!(self.token, Token::Symbol(b',' | b')')) {
+            self.write(Op::Missing);
+        } else {
+            self.expression(0)?;
+        }
+        // An area given alone to `SUM` and the like is only read for its numbers.
+        if let [Op::Area(_, reading)] = self.output.get_mut(start..)? {
+            if function.reads_numbers(position) {
+                *reading = Reading::Numbers;
+            }
+        }
+        Some(())
     }
 
     /// `TRUE`, `FALSE`, or a defined name, replaced by what it stands for.
-    fn word(&mut self, word: &'a [u8]) -> Result<(), Problem> {
+    #[inline(never)]
+    fn word(&mut self, word: &'a [u8]) -> Option<()> {
         if word.eq_ignore_ascii_case(b"TRUE") || word.eq_ignore_ascii_case(b"FALSE") {
-            self.output.push(Op::Bool(word.len() == 4));
-            return self.advance();
+            return self.single(Op::Bool(word.len() == 4));
         }
-        let unknown = || Problem { reason: Reason::UnsupportedFormula, found: word.to_vec() };
-        let defined = self.names.defined(word, self.sheet).ok_or_else(unknown)?;
-        let mut inner = Parser::new(&defined.formula, self.names, self.sheet)?;
-        let op = match inner.token {
-            Token::Number(digits) => Number::parse(digits).map(Op::Number),
-            Token::Sheet(ref name) => {
-                let sheet = self.names.sheet(name).ok_or_else(unknown)?;
-                inner.advance()?;
-                match inner.token {
-                    Token::Corner(corner) if corner.is_fixed() => {
-                        inner.area(sheet, corner)?;
-                        // Only whole references: no expression behind a name.
-                        if inner.token != Token::End {
-                            return Err(unknown());
-                        }
-                        inner.output.pop()
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        self.output.push(op.ok_or_else(unknown)?);
-        self.advance()
+        match self.names.defined(word, self.sheet).and_then(|defined| defined.meaning.clone()) {
+            Some(op) => self.single(op),
+            None => self.fail(Reason::UnsupportedFormula, word),
+        }
     }
 }
 

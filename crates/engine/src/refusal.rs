@@ -3,7 +3,7 @@
 //! Every way a file can be wrong has a name. Nothing in this crate panics on purpose:
 //! a surprise in a file ends in a [`Refusal`], with the cell when there is one.
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
 /// Text from a file, as UTF-8 bytes. Never assumed valid.
 pub type Text = Vec<u8>;
@@ -52,6 +52,8 @@ reasons! {
     ChangesByItself = "changes_by_itself",
     UnsupportedFormula = "unsupported_formula",
     CircularFormula = "circular_formula",
+    /// A defined name with two meanings, or too many names.
+    BadNames = "bad_names",
     NumberOutOfRange = "number_out_of_range",
     // Results
     /// The file has formulas without results: no spreadsheet ever computed it.
@@ -81,8 +83,15 @@ pub struct Position {
     pub column: u32,
 }
 
+/// Why, where, and what was there instead.
+///
+/// The details are behind a pointer: a refusal goes through many hands before it reaches
+/// the reader, and copying them each time made the contract a quarter larger.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Refusal {
+pub struct Refusal(Box<Details>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Details {
     pub reason: Reason,
     /// Name of the sheet, empty when the whole file is at fault.
     pub sheet: Text,
@@ -94,29 +103,42 @@ pub struct Refusal {
     pub expected: Text,
 }
 
+impl core::ops::Deref for Refusal {
+    type Target = Details;
+
+    fn deref(&self) -> &Details {
+        &self.0
+    }
+}
+
 impl Refusal {
+    #[inline(never)]
     pub fn new(reason: Reason) -> Self {
-        Refusal { reason, sheet: Text::new(), cell: Text::new(), found: Text::new(), expected: Text::new() }
+        let nothing = Text::new;
+        Refusal(Box::new(Details { reason, sheet: nothing(), cell: nothing(), found: nothing(), expected: nothing() }))
     }
 
+    #[inline(never)]
     pub fn found(mut self, found: &[u8]) -> Self {
-        self.found = clip(found);
+        self.0.found = clip(found);
         self
     }
 
+    #[inline(never)]
     pub fn expected(mut self, expected: &[u8]) -> Self {
-        self.expected = clip(expected);
+        self.0.expected = clip(expected);
         self
     }
 
+    #[inline(never)]
     pub fn at(mut self, sheet: &[u8], row: u32, column: u32) -> Self {
-        self.sheet = clip(sheet);
-        self.cell = cell_name(row, column);
-        self
+        self.0.cell = cell_name(row, column);
+        self.in_sheet(sheet)
     }
 
+    #[inline(never)]
     pub fn in_sheet(mut self, sheet: &[u8]) -> Self {
-        self.sheet = clip(sheet);
+        self.0.sheet = clip(sheet);
         self
     }
 }

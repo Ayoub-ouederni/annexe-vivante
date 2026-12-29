@@ -53,6 +53,8 @@ pub struct Decimal {
     pub exponent: i32,
 }
 
+// Plain names on purpose: an operator would look like the arithmetic of the processor.
+#[allow(clippy::should_implement_trait)]
 impl Number {
     pub const ZERO: Number = Number(0);
     pub const ONE: Number = Number(0x3ff0_0000_0000_0000);
@@ -218,7 +220,7 @@ impl Number {
                 return None;
             }
             let extended = remainder << step;
-            quotient = quotient << step | extended / divisor;
+            quotient = (quotient << step) | (extended / divisor);
             remainder = extended % divisor;
             binary_exponent -= step as i32;
         }
@@ -508,9 +510,12 @@ mod tests {
         }
         // One step of the 15th digit away from the limit is noise.
         for (value, rounding, expected) in [
-            ("3.00000000000001", Rounding::AwayFromZero, "3"), ("2.99999999999999", Rounding::TowardZero, "3"),
-            ("2.49999999999999", Rounding::Nearest, "3"), ("2.50000000000001", Rounding::Nearest, "3"),
-            ("2.99999999999998", Rounding::TowardZero, "2"), ("2.0000000001", Rounding::AwayFromZero, "3"),
+            ("3.00000000000001", Rounding::AwayFromZero, "3"),
+            ("2.99999999999999", Rounding::TowardZero, "3"),
+            ("2.49999999999999", Rounding::Nearest, "3"),
+            ("2.50000000000001", Rounding::Nearest, "3"),
+            ("2.99999999999998", Rounding::TowardZero, "2"),
+            ("2.0000000001", Rounding::AwayFromZero, "3"),
         ] {
             assert_eq!(n(value).round(0, rounding), n(expected), "{value}");
         }

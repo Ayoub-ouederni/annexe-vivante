@@ -46,6 +46,7 @@ pub struct Change {
     pub after: Text,
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct Changes {
     pub count: u32,
     /// The first [`LISTED`] ones.
@@ -94,73 +95,113 @@ impl Snapshot {
         Some(Snapshot { sheets, cells })
     }
 
-
     /// What changed from this version to `next`.
     pub fn changes_to(&self, next: &Snapshot) -> Changes {
         let moves: Vec<Move> = (0..self.sheets.len()).map(|sheet| Move::between(self, next, sheet as u16)).collect();
         let in_place: Vec<Move> = moves.iter().map(|m| Move { shift: 0, ..*m }).collect();
-        let plain = self.compare(next, &in_place);
-        if plain.count <= 1 || moves.iter().all(|m| m.shift == 0) {
-            return plain;
-        }
-        // Rows were added or removed: follow the cells that only moved, if that explains more.
-        let followed = self.compare(next, &moves);
-        if followed.count < plain.count {
-            followed
-        } else {
-            plain
-        }
+        // Rows were added or removed: follow the cells that only moved, unless comparing
+        // each cell with the one now in its place explains as much.
+        let followed = match moves.iter().any(|m| m.shift != 0) {
+            true => self.compare(next, &moves, u32::MAX),
+            false => None,
+        };
+        let most = followed.as_ref().map_or(u32::MAX, |changes| changes.count);
+        self.compare(next, &in_place, most).or(followed).unwrap_or_default()
     }
 
-    fn compare(&self, next: &Snapshot, moves: &[Move]) -> Changes {
-        let mut found: Vec<(Position, Change)> = Vec::new();
-        let mut count = 0;
+    /// `None` if there are more than `most` changes.
+    fn compare(&self, next: &Snapshot, moves: &[Move], most: u32) -> Option<Changes> {
+        let mut found = Found { list: Vec::new(), count: 0, most };
         let mut seen = alloc::vec![false; next.cells.len()];
-        let mut add = |at: Position, sheet: &Text, before: Text, after: Text| {
-            count += 1;
-            let change = Change { sheet: clip(sheet), cell: cell_name(at.row, at.column), before: clip(&before), after: clip(&after) };
-            found.push((at, change));
-        };
+        let mut expected = 0;
         for cell in &self.cells {
-            let sheet_name = &self.sheets[cell.at.sheet as usize];
-            let target = moves[cell.at.sheet as usize].follow(cell.at);
-            let index = target.and_then(|at| next.cells.binary_search_by_key(&at, |other| other.at).ok());
-            match index {
-                Some(i) => {
-                    seen[i] = true;
-                    let other = &next.cells[i];
-                    if (cell.kind, self.moved_text(cell, moves)) != (other.kind, Some(other.text.clone())) {
-                        add(other.at, sheet_name, cell.shown(), other.shown());
-                    }
-                }
-                None => add(cell.at, sheet_name, cell.shown(), Text::new()),
+            let sheet = cell.at.sheet as usize;
+            let index = moves.get(sheet)?.follow(cell.at).and_then(|at| next.find(at, expected));
+            let other = index.and_then(|i| next.cells.get(i));
+            if let Some(i) = index {
+                *seen.get_mut(i)? = true;
+                expected = i + 1;
+            }
+            if !other.is_some_and(|other| self.is_same(cell, other, moves)) {
+                found.add(self.sheets.get(sheet)?, Some(cell), other)?;
             }
         }
         for (cell, seen) in next.cells.iter().zip(seen) {
             if !seen {
-                add(cell.at, &next.sheets[cell.at.sheet as usize], Text::new(), cell.shown());
+                found.add(next.sheets.get(cell.at.sheet as usize)?, None, Some(cell))?;
             }
         }
-        found.sort_by_key(|(at, _)| *at);
-        found.truncate(LISTED);
-        Changes { count, list: found.into_iter().map(|(_, change)| change).collect() }
+        Some(Changes { count: found.count, list: found.list.into_iter().map(|(_, change)| change).collect() })
     }
 
-    /// A formula as the spreadsheet rewrites it when rows are added or removed.
-    fn moved_text(&self, cell: &Written, moves: &[Move]) -> Option<Text> {
-        if cell.kind != Kind::Formula || moves.iter().all(|m| m.shift == 0) {
-            return Some(cell.text.clone());
+    /// The index of the cell at a place, which is most often the `expected` one.
+    #[inline(never)]
+    fn find(&self, at: Position, expected: usize) -> Option<usize> {
+        if self.cells.get(expected).is_some_and(|cell| cell.at == at) {
+            return Some(expected);
         }
-        rewrite(&cell.text, &mut |sheet, mut corner| {
+        self.cells.binary_search_by_key(&at, |cell| cell.at).ok()
+    }
+
+    /// Whether a cell says the same thing as before. A formula is first rewritten as the
+    /// spreadsheet does when rows are added or removed.
+    #[inline(never)]
+    fn is_same(&self, cell: &Written, other: &Written, moves: &[Move]) -> bool {
+        if cell.kind != other.kind {
+            return false;
+        }
+        if cell.kind != Kind::Formula || moves.iter().all(|m| m.shift == 0) {
+            return cell.text == other.text;
+        }
+        let moved = rewrite(&cell.text, &mut |sheet, mut corner| {
             let sheet = match sheet {
                 None => cell.at.sheet as usize,
                 Some(name) => self.sheets.iter().position(|other| other.eq_ignore_ascii_case(name))?,
             };
             if let Some(Line { index, fixed }) = corner.row {
-                corner.row = Some(Line { index: moves[sheet].row(index)?, fixed });
+                corner.row = Some(Line { index: moves.get(sheet)?.row(index)?, fixed });
             }
             Some(corner)
-        })
+        });
+        moved.as_ref() == Some(&other.text)
+    }
+
+    /// The labels of a sheet. They do not change when rows move.
+    fn labels(&self, sheet: u16) -> impl Iterator<Item = &Written> {
+        self.cells.iter().filter(move |cell| cell.at.sheet == sheet && cell.kind == Kind::Label)
+    }
+
+    fn last_row(&self, sheet: u16) -> u32 {
+        self.cells.iter().rfind(|cell| cell.at.sheet == sheet).map_or(0, |cell| cell.at.row)
+    }
+}
+
+/// The changes seen so far: how many, and the first ones in reading order.
+struct Found {
+    list: Vec<(Position, Change)>,
+    count: u32,
+    most: u32,
+}
+
+impl Found {
+    /// `None` when there are too many.
+    #[inline(never)]
+    fn add(&mut self, sheet: &Text, before: Option<&Written>, after: Option<&Written>) -> Option<()> {
+        self.count += 1;
+        let at = after.or(before)?.at;
+        let place = self.list.partition_point(|(other, _)| *other <= at);
+        if place < LISTED {
+            let shown = |cell: Option<&Written>| cell.map(|cell| clip(&cell.shown())).unwrap_or_default();
+            let change = Change {
+                sheet: clip(sheet),
+                cell: cell_name(at.row, at.column),
+                before: shown(before),
+                after: shown(after),
+            };
+            self.list.insert(place, (at, change));
+            self.list.truncate(LISTED);
+        }
+        (self.count <= self.most).then_some(())
     }
 }
 
@@ -188,19 +229,13 @@ impl Move {
         let target = new.sheets.iter().position(|other| other.eq_ignore_ascii_case(name)).map(|i| i as u16);
         let mut result = Move { sheet: target, from: 0, shift: 0 };
         let Some(target) = target else { return result };
-        // Labels do not change when rows move: the first one out of place marks the spot.
-        let labels = |snapshot: &Snapshot, sheet: u16| -> Vec<(u32, u32, Text)> {
-            let cells = snapshot.cells.iter().filter(|cell| cell.at.sheet == sheet && cell.kind == Kind::Label);
-            cells.map(|cell| (cell.at.row, cell.at.column, cell.text.clone())).collect()
-        };
-        let (before, after) = (labels(old, sheet), labels(new, target));
-        let last_row = |snapshot: &Snapshot, sheet: u16| {
-            snapshot.cells.iter().filter(|cell| cell.at.sheet == sheet).map(|cell| cell.at.row).max().unwrap_or(0)
-        };
-        let shift = last_row(new, target) as i64 - last_row(old, sheet) as i64;
-        let differs = before.iter().zip(&after).find(|(a, b)| a != b);
+        // The first label out of place marks the spot.
+        let place = |cell: &Written| (cell.at.row, cell.at.column);
+        let mut pairs = old.labels(sheet).zip(new.labels(target));
+        let differs = pairs.find(|(a, b)| place(a) != place(b) || a.text != b.text);
+        let shift = new.last_row(target) as i64 - old.last_row(sheet) as i64;
         if let (true, Some((a, b))) = (shift != 0, differs) {
-            result.from = a.0.min(b.0);
+            result.from = a.at.row.min(b.at.row);
             result.shift = shift;
         }
         result

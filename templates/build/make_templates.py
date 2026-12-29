@@ -17,10 +17,12 @@ import json
 import os
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.properties import PageSetupProperties
 
 HERE = Path(__file__).resolve().parent
 SOFFICE = os.environ.get("SOFFICE", "/Applications/LibreOffice.app/Contents/MacOS/soffice")
@@ -37,14 +39,17 @@ class Sheet:
         self.ws = self.book.active
         self.ws.title = title
         self.ws.sheet_view.showGridLines = False
+        self.ws.page_setup.orientation = "landscape"
+        self.ws.page_setup.fitToWidth, self.ws.page_setup.fitToHeight = 1, 0
+        self.ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
         for column, width in widths.items():
             self.ws.column_dimensions[column].width = width
 
-    def put(self, cell, value, *, bold=False, color=INK, size=11, fill=None, fmt=None, italic=False, right=False):
+    def put(self, cell, value, *, bold=False, color=INK, size=11, fill=None, fmt=None, italic=False, right=False, indent=0):
         c = self.ws[cell]
         c.value = value
         c.font = Font(name="Arial", bold=bold, color=color, size=size, italic=italic)
-        c.alignment = Alignment(horizontal="right" if right else None, vertical="center")
+        c.alignment = Alignment(horizontal="right" if right else "left" if indent else None, vertical="center", indent=indent)
         if fill:
             c.fill = PatternFill("solid", fgColor=fill)
         if fmt:
@@ -60,7 +65,7 @@ class Sheet:
         self.put(f"A{row}", label)
         self.put(f"B{row}", value, fill=INPUT, fmt=fmt)
         if note:
-            self.put(f"C{row}", note, color=SOFT, italic=True)
+            self.put(f"C{row}", note, color=SOFT, italic=True, indent=1)
 
     def header(self, row, names):
         for column, name in zip("ABCDE", names):
@@ -76,31 +81,55 @@ class Sheet:
             self.ws[f"{column}{row}"].border = thin
 
 
-def film(people, share=0.40):
-    """The demonstration schedule: five payees, one cell to argue about (B9)."""
+def film(people, share=0.40, note=None):
+    """The demonstration schedule: five payees, one cell to argue about (B9).
+
+    `note` adds a row under the total, and moves everything below, as a spreadsheet would."""
+    down = 1 if note else 0
+    commission, investment, producer_share = (f"B{row + down}" for row in (7, 8, 9))
+    table, net = 12 + down, f"B{20 + down}"
+    distributor, investors, producer, director, composer = (f"C{table + i}" for i in range(5))
     s = Sheet("Recoupment schedule", {"A": 34, "B": 34, "C": 18, "D": 66})
     s.title("The Long Shore: recoupment schedule", "Demonstration file. The film and the people are invented.")
     s.put("A4", "Total received to date", bold=True)
     s.put("B4", 18400, bold=True, fill=INPUT, fmt="#,##0.00")
-    s.put("C4", "Everything the film has earned since the beginning", color=SOFT, italic=True)
-    s.put("A6", "Terms", bold=True)
-    s.term(7, "Distributor commission", 0.10, "0%")
-    s.term(8, "Investment to pay back", 14400, "#,##0.00")
-    s.term(9, "Producer share of net profit", share, "0%")
-    s.header(11, ["Payee", "Rule", "Due to date", "Stellar address"])
-    s.line(12, "Northlight Distribution", "1st: commission on everything", "=ROUND(B4*B7,2)", people["distributor"])
-    s.line(13, "Investors", "2nd: until their money is back", "=MIN(B4-C12,B8)", people["investors"])
-    s.line(14, "Maya Lind, producer", "3rd: share of net profit", "=ROUND(B20*B9,2)", people["producer"])
-    s.line(15, "Tom Okafor, director", "3rd: two thirds of what remains", "=ROUND((B20-C14)*2/3,2)", people["director"])
-    s.line(16, "Ines Duarte, composer", "3rd: the rest", "=B20-C14-C15", people["composer"])
-    s.put("A18", "Check", bold=True)
-    s.put("A19", "Sum of all payees")
-    s.put("B19", "=SUM(C12:C16)", fmt="#,##0.00")
-    s.put("A20", "Net profit")
-    s.put("B20", "=MAX(0,B4-C12-C13)", fmt="#,##0.00")
-    s.put("A21", "Left over")
-    s.put("B21", "=B4-B19", fmt="#,##0.00")
+    s.put("C4", "Everything the film has earned since the beginning", color=SOFT, italic=True, indent=1)
+    if note:
+        s.put("A5", note, color=SOFT, italic=True)
+    s.put(f"A{6 + down}", "Terms", bold=True)
+    s.term(7 + down, "Distributor commission", 0.10, "0%")
+    s.term(8 + down, "Investment to pay back", 14400, "#,##0.00")
+    s.term(9 + down, "Producer share of net profit", share, "0%")
+    s.header(table - 1, ["Payee", "Rule", "Due to date", "Stellar address"])
+    for i, (name, rule, formula, key) in enumerate([
+        ("Northlight Distribution", "1st: commission on everything", f"=ROUND(B4*{commission},2)", "distributor"),
+        ("Investors", "2nd: until their money is back", f"=MIN(B4-{distributor},{investment})", "investors"),
+        ("Maya Lind, producer", "3rd: share of net profit", f"=ROUND({net}*{producer_share},2)", "producer"),
+        ("Tom Okafor, director", "3rd: two thirds of what remains", f"=ROUND(({net}-{producer})*2/3,2)", "director"),
+        ("Ines Duarte, composer", "3rd: the rest", f"={net}-{producer}-{director}", "composer"),
+    ]):
+        s.line(table + i, name, rule, formula, people[key])
+    s.put(f"A{18 + down}", "Check", bold=True)
+    s.put(f"A{19 + down}", "Sum of all payees")
+    s.put(f"B{19 + down}", f"=SUM({distributor}:{composer})", fmt="#,##0.00")
+    s.put(f"A{20 + down}", "Net profit")
+    s.put(net, f"=MAX(0,B4-{distributor}-{investors})", fmt="#,##0.00")
+    s.put(f"A{21 + down}", "Left over")
+    s.put(f"B{21 + down}", f"=B4-B{19 + down}", fmt="#,##0.00")
     return s.book
+
+
+def forge(source: Path, target: Path, old: str, new: str):
+    """Changes a stored result and leaves its formula alone.
+
+    A spreadsheet that opens the file shows the false amount until something is edited."""
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as after:
+        for item in before.infolist():
+            data = before.read(item)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                assert data.count(old.encode()) == 1, "the result to change must be unique"
+                data = data.replace(old.encode(), new.encode())
+            after.writestr(item, data)
 
 
 def film_full(people):
@@ -183,6 +212,7 @@ def main():
     books = {
         "film": film(people),
         "film-45-percent": film(people, share=0.45),
+        "film-with-note": film(people, note="Statement of 30 June, sent to everyone"),
         "template-film": film_full(people),
         "template-label": label(people),
     }
@@ -193,7 +223,10 @@ def main():
             book.save(path)
             sources.append(path)
         recalculate(sources, out)
-    for name in books:
+    # The producer's 864 becomes 1,864: the formula says one thing, the screen another.
+    forge(out / "film.xlsx", out / "film-forged.xlsx",
+          "<f aca=\"false\">ROUND(B20*B9,2)</f><v>864</v>", "<f aca=\"false\">ROUND(B20*B9,2)</f><v>1864</v>")
+    for name in [*books, "film-forged"]:
         print(out / f"{name}.xlsx")
 
 

@@ -1,8 +1,11 @@
 //! From the parts of an .xlsx file to a list of cells.
+//!
+//! The functions that run for every cell are kept apart from each other: inside a contract,
+//! a call pays for the whole body of the function, and a loop for its whole body each turn.
 
 use crate::formula::token::{copy_to, parse_corner};
-use crate::formula::{DefinedName, Names};
-use crate::limits;
+use crate::formula::Names;
+use crate::limits::{self, price};
 use crate::number::Number;
 use crate::package::xml::{Element, Event, Reader};
 use crate::package::{xml, Archive};
@@ -26,6 +29,8 @@ pub struct Workbook {
     pub names: Names,
     /// In reading order: sheet, row, column.
     pub cells: Vec<SourceCell>,
+    /// The work spent so far, and what understanding the formulas will take.
+    pub work: u32,
 }
 
 impl Workbook {
@@ -39,12 +44,14 @@ impl Workbook {
             Some(relation) => read_shared_strings(&required(&mut archive, &relation.target)?)?,
             None => Vec::new(),
         };
-        let mut workbook = Workbook { names: outline.names, cells: Vec::new() };
-        let mut allowance = Allowance { text: limits::TEXT_BYTES, merges: limits::MERGES };
+        let mut workbook = Workbook { names: outline.names, cells: Vec::new(), work: 0 };
+        let mut allowance = Allowance { text: limits::TEXT_BYTES, merges: limits::MERGES, work: 0, most: 0 };
+        allowance.work = workbook.names.count() * price::DEFINED_NAME;
         for (sheet, id) in outline.relation_ids.iter().enumerate() {
             let relation = relations.by_id(id).ok_or(Reason::ArchiveDamaged)?;
             let part = required(&mut archive, &relation.target)?;
             let name = workbook.names.sheets[sheet].clone();
+            allowance.most = (limits::WORK - archive.work()) as usize;
             SheetReader {
                 reader: Reader::new(&part),
                 sheet: sheet as u16,
@@ -54,6 +61,7 @@ impl Workbook {
             }
             .read_into(&mut workbook.cells)?;
         }
+        workbook.work = archive.work() + allowance.work as u32;
         Ok(workbook)
     }
 
@@ -106,12 +114,15 @@ impl Relations {
         let mut reader = Reader::new(&source);
         let mut relations: Vec<Relation> = Vec::new();
         loop {
-            match reader.next()? {
+            match reader.event()? {
                 Event::Open(element) if element.name == b"Relationship" => {
                     if element.attribute(b"TargetMode") == Some(b"External") {
                         continue;
                     }
                     let id = element.text(b"Id")?.ok_or(Reason::XmlDamaged)?;
+                    if relations.len() == limits::RELATIONS || id.len() > limits::NAME_BYTES {
+                        return Err(Refusal::new(Reason::FileTooLarge).found(&file));
+                    }
                     if relations.iter().any(|other| other.id == id) {
                         return Err(Refusal::new(Reason::DuplicatePart).found(&id));
                     }
@@ -176,11 +187,12 @@ struct Outline {
     relation_ids: Vec<Text>,
 }
 
+#[inline(never)]
 fn read_outline(source: &[u8]) -> Result<Outline, Refusal> {
     let mut reader = Reader::new(source);
     let mut outline = Outline::default();
     loop {
-        match reader.next()? {
+        match reader.event()? {
             Event::Open(element) if element.name == b"sheet" => {
                 let name = element.text(b"name")?.ok_or(Reason::XmlDamaged)?;
                 if !matches!(element.attribute(b"state"), None | Some(b"visible")) {
@@ -200,8 +212,8 @@ fn read_outline(source: &[u8]) -> Result<Outline, Refusal> {
                 let sheet = element.number(b"localSheetId").map(|i| i as u16);
                 let formula = reader.text()?;
                 // `_xlnm.Print_Area` and other names a spreadsheet keeps for itself.
-                if !name.starts_with(b"_xlnm.") {
-                    outline.names.defined.push(DefinedName { name, sheet, formula });
+                if !name.starts_with(b"_xlnm.") && !outline.names.define(&name, sheet, &formula) {
+                    return Err(Refusal::new(Reason::BadNames).found(&name));
                 }
             }
             Event::End if outline.names.sheets.is_empty() => return Err(Reason::NotAWorkbook.into()),
@@ -212,11 +224,12 @@ fn read_outline(source: &[u8]) -> Result<Outline, Refusal> {
 }
 
 /// Texts used by several cells are stored once, in a part of their own.
+#[inline(never)]
 fn read_shared_strings(source: &[u8]) -> Result<Vec<Text>, Refusal> {
     let mut reader = Reader::new(source);
     let mut strings = Vec::new();
     loop {
-        match reader.next()? {
+        match reader.event()? {
             Event::Open(element) if element.name == b"si" => strings.push(rich_text(&mut reader, b"si")?),
             Event::End => return Ok(strings),
             _ => {}
@@ -225,10 +238,11 @@ fn read_shared_strings(source: &[u8]) -> Result<Vec<Text>, Refusal> {
 }
 
 /// The text of an `<si>` or `<is>` element: its `<t>` pieces, without the pronunciation guides.
+#[inline(never)]
 fn rich_text(reader: &mut Reader, end: &[u8]) -> Result<Text, Refusal> {
     let mut text = Text::new();
     loop {
-        match reader.next()? {
+        match reader.event()? {
             Event::Open(element) if element.name == b"t" => text.extend(reader.text()?),
             Event::Open(element) if element.name == b"rPh" => reader.skip()?,
             Event::Close(name) if name == end => return Ok(text),
@@ -245,6 +259,9 @@ type Shared = Vec<Option<(Text, Position)>>;
 struct Allowance {
     text: usize,
     merges: usize,
+    /// The work of the cells already read, and the most it can be.
+    work: usize,
+    most: usize,
 }
 
 struct SheetReader<'a> {
@@ -260,12 +277,21 @@ impl<'a> SheetReader<'a> {
         Refusal::new(reason).at(self.name, row, column)
     }
 
+    #[inline(never)]
+    fn spend(&mut self, work: usize, at: Position) -> Result<(), Refusal> {
+        self.allowance.work += work;
+        match self.allowance.work > self.allowance.most {
+            true => Err(self.refuse(Reason::TooMuchWork, at.row, at.column)),
+            false => Ok(()),
+        }
+    }
+
     fn read_into(&mut self, cells: &mut Vec<SourceCell>) -> Result<(), Refusal> {
         let mut hiding = Hiding::default();
         let first_cell = cells.len();
-        let (mut root, mut read) = (true, false);
+        let (mut root, mut read, mut described) = (true, false, false);
         loop {
-            match self.reader.next()? {
+            match self.reader.event()? {
                 Event::Open(element) if root => {
                     root = false;
                     if element.name != b"worksheet" {
@@ -273,15 +299,23 @@ impl<'a> SheetReader<'a> {
                         return Ok(());
                     }
                 }
-                Event::Open(element) if element.name == b"cols" => {}
+                // Always before the columns, and once.
+                Event::Open(element) if element.name == b"sheetFormatPr" && !described => {
+                    described = true;
+                    hiding.other_rows =
+                        element.flag(b"zeroHeight") || is_too_thin(element.attribute(b"defaultRowHeight"));
+                    hiding.other_columns = is_too_thin(element.attribute(b"defaultColWidth"));
+                }
+                Event::Open(element) if element.name == b"cols" => described = true,
+                Event::Open(element) if element.name == b"sheetFormatPr" => {
+                    return Err(Refusal::new(Reason::XmlDamaged).in_sheet(self.name));
+                }
                 Event::Open(element) if element.name == b"col" => {
                     let range = element.number(b"min").zip(element.number(b"max")).ok_or(Reason::XmlDamaged)?;
                     let hidden = element.flag(b"hidden") || is_too_thin(element.attribute(b"width"));
-                    hiding.columns.push((range.0..=range.1, hidden));
-                }
-                Event::Open(element) if element.name == b"sheetFormatPr" => {
-                    hiding.other_rows = element.flag(b"zeroHeight") || is_too_thin(element.attribute(b"defaultRowHeight"));
-                    hiding.other_columns = is_too_thin(element.attribute(b"defaultColWidth"));
+                    if !hiding.add_columns(range.0..=range.1, hidden) {
+                        return Err(Refusal::new(Reason::FileTooLarge).in_sheet(self.name));
+                    }
                 }
                 Event::Open(element) if element.name == b"sheetData" => {
                     if core::mem::replace(&mut read, true) {
@@ -302,9 +336,8 @@ impl<'a> SheetReader<'a> {
     }
 
     /// Only the first cell of a merged area is visible. The others must hold nothing.
+    #[inline(never)]
     fn merge(&mut self, element: &Element, cells: &[SourceCell]) -> Result<(), Refusal> {
-        self.allowance.merges =
-            self.allowance.merges.checked_sub(1).ok_or_else(|| Refusal::new(Reason::TooMuchWork).in_sheet(self.name))?;
         let corners = || {
             let area = element.attribute(b"ref")?;
             let colon = area.iter().position(|c| *c == b':')?;
@@ -313,123 +346,157 @@ impl<'a> SheetReader<'a> {
         };
         let (rows, columns) = corners().ok_or_else(|| Refusal::new(Reason::XmlDamaged).in_sheet(self.name))?;
         let covered = |at: Position| {
-            rows.contains(&at.row) && columns.contains(&at.column) && (at.row, at.column) != (*rows.start(), *columns.start())
+            rows.contains(&at.row)
+                && columns.contains(&at.column)
+                && (at.row, at.column) != (*rows.start(), *columns.start())
         };
-        match cells.iter().find(|cell| covered(cell.at)) {
+        let first = cells.partition_point(|cell| cell.at.row < *rows.start());
+        let last = cells.partition_point(|cell| cell.at.row <= *rows.end());
+        let nearby = cells.get(first..last).unwrap_or_default();
+        let left = self.allowance.merges.checked_sub(1 + nearby.len());
+        self.allowance.merges = left.ok_or_else(|| Refusal::new(Reason::TooMuchWork).in_sheet(self.name))?;
+        match nearby.iter().find(|cell| covered(cell.at)) {
             Some(cell) => Err(self.refuse(Reason::HiddenByMerge, cell.at.row, cell.at.column)),
             None => Ok(()),
         }
     }
 
+    #[inline(never)]
     fn rows(&mut self, cells: &mut Vec<SourceCell>, hiding: &Hiding) -> Result<(), Refusal> {
         let mut shared: Shared = Vec::new();
-        let mut last_row = 0;
+        let mut last = 0;
+        while let Some(element) = self.child(b"sheetData")? {
+            if element.name == b"row" {
+                last = self.row(&element, last, cells, hiding, &mut shared)?;
+            } else {
+                self.reader.skip()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The next element inside `parent`, or `None` at the end of it.
+    #[inline(never)]
+    fn child(&mut self, parent: &[u8]) -> Result<Option<Element<'a>>, Refusal> {
         loop {
-            match self.reader.next()? {
-                Event::Open(element) if element.name == b"row" => {
-                    let row = match element.attribute(b"r") {
-                        Some(number) => xml::parse_u32(number).ok_or(Reason::XmlDamaged)?,
-                        None => last_row + 1,
-                    };
-                    if row <= last_row || row > limits::ROWS {
-                        return Err(Refusal::new(Reason::XmlDamaged).in_sheet(self.name));
-                    }
-                    last_row = row;
-                    let first_cell = cells.len();
-                    let height = element.attribute(b"ht");
-                    let row_hidden = element.flag(b"hidden") || is_too_thin(height) || height.is_none() && hiding.other_rows;
-                    self.row(row, cells, &mut shared)?;
-                    if let Some(cell) = cells.get(first_cell).filter(|_| row_hidden) {
-                        return Err(self.refuse(Reason::HiddenRow, row, cell.at.column));
-                    }
-                    for cell in &cells[first_cell..] {
-                        if hiding.hides_column(cell.at.column) {
-                            return Err(self.refuse(Reason::HiddenColumn, row, cell.at.column));
-                        }
-                    }
-                }
-                Event::Open(_) => self.reader.skip()?,
-                Event::Close(b"sheetData") => return Ok(()),
+            match self.reader.event()? {
+                Event::Open(element) => return Ok(Some(element)),
+                Event::Close(name) if name == parent => return Ok(None),
                 Event::End => return Err(Reason::XmlDamaged.into()),
                 _ => {}
             }
         }
     }
 
-    fn row(&mut self, row: u32, cells: &mut Vec<SourceCell>, shared: &mut Shared) -> Result<(), Refusal> {
+    /// Reads a row and gives back its number.
+    #[inline(never)]
+    fn row(
+        &mut self,
+        element: &Element,
+        last: u32,
+        cells: &mut Vec<SourceCell>,
+        hiding: &Hiding,
+        shared: &mut Shared,
+    ) -> Result<u32, Refusal> {
+        let row = match element.attribute(b"r") {
+            Some(number) => xml::parse_u32(number).ok_or(Reason::XmlDamaged)?,
+            None => last + 1,
+        };
+        if row <= last || row > limits::ROWS {
+            return Err(Refusal::new(Reason::XmlDamaged).in_sheet(self.name));
+        }
+        let first_cell = cells.len();
         let mut last_column = 0;
-        loop {
-            match self.reader.next()? {
-                Event::Open(element) if element.name == b"c" => {
-                    let column = match element.attribute(b"r") {
-                        Some(name) => column_in_row(name, row).ok_or(Reason::XmlDamaged)?,
-                        None => last_column + 1,
-                    };
-                    if column <= last_column || column > limits::COLUMNS {
-                        return Err(self.refuse(Reason::XmlDamaged, row, column));
-                    }
-                    last_column = column;
-                    let at = Position { sheet: self.sheet, row, column };
-                    let (formula, stored) = self.cell(&element, at, shared)?;
-                    if formula.is_some() || stored != Value::Empty {
-                        if cells.len() == limits::CELLS {
-                            return Err(self.refuse(Reason::TooManyCells, row, column));
-                        }
-                        let text = match &stored {
-                            Value::Text(text) => text.len(),
-                            _ => 0,
-                        };
-                        let used = text + formula.as_ref().map_or(0, Text::len);
-                        self.allowance.text = self
-                            .allowance
-                            .text
-                            .checked_sub(used)
-                            .ok_or_else(|| self.refuse(Reason::FileTooLarge, row, column))?;
-                        cells.push(SourceCell { at, formula, stored });
-                    }
-                }
-                Event::Open(_) => self.reader.skip()?,
-                Event::Close(b"row") => return Ok(()),
-                Event::End => return Err(Reason::XmlDamaged.into()),
-                _ => {}
+        while let Some(element) = self.child(b"row")? {
+            if element.name == b"c" {
+                last_column = self.cell(&element, row, last_column, cells, shared)?;
+            } else {
+                self.reader.skip()?;
             }
         }
+        let height = element.attribute(b"ht");
+        let hidden = element.flag(b"hidden") || is_too_thin(height) || height.is_none() && hiding.other_rows;
+        if let Some(cell) = cells.get(first_cell).filter(|_| hidden) {
+            return Err(self.refuse(Reason::HiddenRow, row, cell.at.column));
+        }
+        if let Some(cell) = cells.iter().skip(first_cell).find(|cell| hiding.hides_column(cell.at.column)) {
+            return Err(self.refuse(Reason::HiddenColumn, row, cell.at.column));
+        }
+        Ok(row)
     }
 
-    fn cell(&mut self, cell: &Element, at: Position, shared: &mut Shared) -> Result<(Option<Text>, Value), Refusal> {
-        let kind = cell.attribute(b"t").unwrap_or(b"n");
-        let (mut formula, mut stored) = (None, Value::Empty);
-        let twice = || self_refusal(self.name, at);
-        loop {
-            match self.reader.next()? {
-                Event::Open(element) if element.name == b"f" => {
-                    if formula.is_some() {
-                        return Err(twice());
-                    }
-                    formula = Some(self.formula(&element, at, shared)?);
-                }
-                Event::Open(element) if element.name == b"v" => {
-                    if stored != Value::Empty {
-                        return Err(twice());
-                    }
+    /// Reads a cell and gives back its column.
+    #[inline(never)]
+    fn cell(
+        &mut self,
+        element: &Element,
+        row: u32,
+        last: u32,
+        cells: &mut Vec<SourceCell>,
+        shared: &mut Shared,
+    ) -> Result<u32, Refusal> {
+        let [name, kind] = element.pair(*b"rt");
+        let column = match name {
+            Some(name) => column_in_row(name, row).ok_or(Reason::XmlDamaged)?,
+            None => last + 1,
+        };
+        if column <= last || column > limits::COLUMNS {
+            return Err(self.refuse(Reason::XmlDamaged, row, column));
+        }
+        let at = Position { sheet: self.sheet, row, column };
+        let kind = kind.unwrap_or(b"n");
+        let mut cell = SourceCell { at, formula: None, stored: Value::Empty };
+        if let Some(text) = self.reader.lone_child(b"c", b"<v>", b"</v></c>") {
+            cell.stored = self.value(kind, text, at)?;
+        } else {
+            self.cell_parts(kind, &mut cell, shared)?;
+        }
+        if cell.formula.is_some() || cell.stored != Value::Empty {
+            self.keep(cell, cells)?;
+        }
+        Ok(column)
+    }
+
+    #[inline(never)]
+    fn keep(&mut self, cell: SourceCell, cells: &mut Vec<SourceCell>) -> Result<(), Refusal> {
+        let text = match &cell.stored {
+            Value::Text(text) => text.len(),
+            _ => 0,
+        };
+        let formula = cell.formula.as_ref().map(Text::len);
+        self.spend(price::CELL + formula.map_or(0, |bytes| price::FORMULA + bytes * price::FORMULA_BYTE), cell.at)?;
+        let used = text + formula.unwrap_or(0);
+        let reason = match self.allowance.text.checked_sub(used) {
+            Some(left) if cells.len() < limits::CELLS => {
+                self.allowance.text = left;
+                cells.push(cell);
+                return Ok(());
+            }
+            Some(_) => Reason::TooManyCells,
+            None => Reason::FileTooLarge,
+        };
+        Err(self.refuse(reason, cell.at.row, cell.at.column))
+    }
+
+    /// The elements of a cell: its formula, its result or its text. Each comes once.
+    #[inline(never)]
+    fn cell_parts(&mut self, kind: &[u8], cell: &mut SourceCell, shared: &mut Shared) -> Result<(), Refusal> {
+        while let Some(element) = self.child(b"c")? {
+            match element.name {
+                b"f" if cell.formula.is_none() => cell.formula = Some(self.formula(&element, cell.at, shared)?),
+                b"v" if cell.stored.is_empty() => {
                     let text = self.reader.text()?;
-                    let blank = text.is_empty() && kind != b"str";
-                    stored = if blank { Value::Empty } else { self.value(kind, text, at)? };
+                    cell.stored = self.value(kind, &text, cell.at)?;
                 }
-                Event::Open(element) if element.name == b"is" => {
-                    if stored != Value::Empty {
-                        return Err(twice());
-                    }
-                    stored = Value::Text(rich_text(&mut self.reader, b"is")?);
-                }
-                Event::Open(_) => self.reader.skip()?,
-                Event::Close(b"c") => return Ok((formula, stored)),
-                Event::End => return Err(Reason::XmlDamaged.into()),
-                _ => {}
+                b"is" if cell.stored.is_empty() => cell.stored = Value::Text(rich_text(&mut self.reader, b"is")?),
+                b"f" | b"v" | b"is" => return Err(self.refuse(Reason::XmlDamaged, cell.at.row, cell.at.column)),
+                _ => self.reader.skip()?,
             }
         }
+        Ok(())
     }
 
+    #[inline(never)]
     fn formula(&mut self, element: &Element, at: Position, shared: &mut Shared) -> Result<Text, Refusal> {
         let kind = element.attribute(b"t").unwrap_or(b"normal");
         let id = element.number(b"si").map(|id| id as usize);
@@ -449,6 +516,7 @@ impl<'a> SheetReader<'a> {
                     return Ok(text);
                 }
                 let (first, origin) = shared[id].as_ref().ok_or_else(|| refuse(Reason::XmlDamaged))?;
+                self.spend(first.len() * price::COPIED_BYTE, at)?;
                 let (down, right) = (at.row as i64 - origin.row as i64, at.column as i64 - origin.column as i64);
                 copy_to(first, down, right).ok_or_else(|| refuse(Reason::UnsupportedFormula).found(first))
             }
@@ -457,29 +525,33 @@ impl<'a> SheetReader<'a> {
         }
     }
 
-    fn value(&self, kind: &[u8], text: Text, at: Position) -> Result<Value, Refusal> {
-        let damaged = || Refusal::new(Reason::XmlDamaged).at(self.name, at.row, at.column);
-        Ok(match kind {
-            b"n" => Value::Number(Number::parse(text.trim_ascii()).ok_or_else(|| {
-                Refusal::new(Reason::NumberOutOfRange).at(self.name, at.row, at.column).found(&text)
-            })?),
-            b"s" => {
-                let index = xml::parse_u32(text.trim_ascii()).ok_or_else(damaged)? as usize;
-                Value::Text(self.strings.get(index).ok_or_else(damaged)?.clone())
-            }
+    #[inline(never)]
+    fn value(&self, kind: &[u8], text: &[u8], at: Position) -> Result<Value, Refusal> {
+        if kind == b"n" && !text.is_empty() {
+            return match Number::parse(text.trim_ascii()) {
+                Some(number) => Ok(Value::Number(number)),
+                None => Err(self.refuse(Reason::NumberOutOfRange, at.row, at.column).found(text)),
+            };
+        }
+        self.other_value(kind, text).ok_or_else(|| self.refuse(Reason::XmlDamaged, at.row, at.column))
+    }
+
+    #[inline(never)]
+    fn other_value(&self, kind: &[u8], text: &[u8]) -> Option<Value> {
+        Some(match kind {
+            b"str" => Value::Text(text.to_vec()),
+            _ if text.is_empty() => Value::Empty,
+            b"s" => Value::Text(self.strings.get(xml::parse_u32(text.trim_ascii())? as usize)?.clone()),
             b"b" => Value::Bool(text == b"1" || text == b"true"),
-            b"e" => Value::Error(Error::parse(&text).ok_or_else(damaged)?),
-            b"str" | b"inlineStr" | b"d" => Value::Text(text),
-            _ => return Err(damaged()),
+            b"e" => Value::Error(Error::parse(text)?),
+            b"inlineStr" | b"d" => Value::Text(text.to_vec()),
+            _ => return None,
         })
     }
 }
 
-fn self_refusal(sheet: &[u8], at: Position) -> Refusal {
-    Refusal::new(Reason::XmlDamaged).at(sheet, at.row, at.column)
-}
-
 /// The column of `B9`, provided the row is the expected one.
+#[inline(never)]
 fn column_in_row(name: &[u8], row: u32) -> Option<u32> {
     let corner = parse_corner(name)?;
     (corner.row?.index == row).then_some(corner.column?.index)
@@ -488,25 +560,32 @@ fn column_in_row(name: &[u8], row: u32) -> Option<u32> {
 /// The rows and columns of a sheet that do not show.
 #[derive(Default)]
 struct Hiding {
-    /// The columns described one by one, and whether they are hidden.
-    columns: Vec<(RangeInclusive<u32>, bool)>,
+    hidden: Vec<RangeInclusive<u32>>,
+    /// Only kept when the other columns are hidden.
+    shown: Vec<RangeInclusive<u32>>,
     /// Whether the rows and the columns without a description are hidden.
     other_rows: bool,
     other_columns: bool,
 }
 
 impl Hiding {
-    fn hides_column(&self, column: u32) -> bool {
-        let mut described = self.columns.iter().filter(|(range, _)| range.contains(&column)).map(|(_, hidden)| *hidden);
-        match described.next() {
-            Some(hidden) => hidden || described.any(|hidden| hidden),
-            None => self.other_columns,
+    /// `false` if there are too many groups to look at for each cell.
+    fn add_columns(&mut self, columns: RangeInclusive<u32>, hidden: bool) -> bool {
+        let list = if hidden { &mut self.hidden } else { &mut self.shown };
+        if hidden || self.other_columns {
+            list.push(columns);
         }
+        list.len() <= limits::COLUMN_GROUPS
+    }
+
+    fn hides_column(&self, column: u32) -> bool {
+        let among = |list: &[RangeInclusive<u32>]| list.iter().any(|columns| columns.contains(&column));
+        among(&self.hidden) || self.other_columns && !among(&self.shown)
     }
 }
 
 /// A height under one point, or a width under one character, shows nothing.
+#[inline(never)]
 fn is_too_thin(size: Option<&[u8]>) -> bool {
     size.is_some_and(|text| Number::parse(text).is_none_or(|size| size.less_than(Number::ONE)))
 }
-

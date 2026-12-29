@@ -11,8 +11,8 @@ fn thousands_of_formulas_give_what_libreoffice_gives() {
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         let workbook = Workbook::read(&std::fs::read(&path).unwrap()).unwrap();
-        match verify(&workbook) {
-            Ok((program, _)) => formulas += program.order.len(),
+        match verify(&workbook, u32::MAX) {
+            Ok(verified) => formulas += verified.program.order.len(),
             Err(refusal) => panic!("{}: {refusal:?}", path.display()),
         }
         files += 1;
