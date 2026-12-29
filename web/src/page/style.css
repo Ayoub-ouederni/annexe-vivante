@@ -1143,8 +1143,6 @@ small {
   max-width: 44ch;
 }
 .ledger ol {
-  max-height: 460px;
-  overflow-y: auto;
   border-top: 1px solid var(--rule);
 }
 .ledger li a {
@@ -1414,5 +1412,19 @@ small {
   }
   .formula-bar .forge {
     min-height: 40px;
+  }
+  /* The labels stay while the amounts scroll. */
+  .grid tr > :nth-child(-n + 2) {
+    position: sticky;
+    z-index: 3;
+    left: 0;
+  }
+  .grid tr > :nth-child(2) {
+    left: 38px;
+  }
+  .grid td.text.short .value {
+    height: auto;
+    line-height: 19px;
+    white-space: normal;
   }
 }

@@ -23,7 +23,21 @@ describe('amounts', () => {
 
   test('are read as typed, or not at all', () => {
     expect(parseAmount('18,400.50')).toBe(184_005_000_000n);
-    for (const text of ['', '0', '-5', '1e3', '12.', 'ten', '1.00000001', '1'.repeat(20)]) {
+    expect(parseAmount('1,234,567')).toBe(1_234_567n * ONE);
+    expect(parseAmount('12,5')).toBe(125_000_000n);
+    expect(parseAmount('0,125')).toBe(1_250_000n);
+    for (const text of [
+      '',
+      '0',
+      '-5',
+      '1e3',
+      '12.',
+      '1,2,3',
+      '1,23.4',
+      'ten',
+      '1.00000001',
+      '1'.repeat(20),
+    ]) {
       expect(parseAmount(text)).toBeNull();
     }
   });

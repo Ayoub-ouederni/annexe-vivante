@@ -43,7 +43,13 @@ export function Wallets({ onAnswer }: { onAnswer: (signer: Signer | null) => voi
             {wallet.isAvailable ? (
               <button disabled={busy !== null} onClick={() => open(wallet)}>
                 {wallet.name}
-                <span>{busy === wallet.id ? 'Answer in the wallet' : 'Ready'}</span>
+                <span>
+                  {busy === wallet.id
+                    ? 'Answer in the wallet'
+                    : wallet.onItsSite
+                      ? 'Opens its website'
+                      : 'Ready'}
+                </span>
               </button>
             ) : (
               <a href={wallet.url} target="_blank" rel="noreferrer">

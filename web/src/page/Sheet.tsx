@@ -13,6 +13,9 @@ const MOST_EMPTY = 3;
 /** Widths of the first column and of the margin, in pixels. */
 const NUMBERS = 38;
 const MARGIN = 124;
+/** The widest a column can be. On a phone, long labels take two lines instead. */
+const WIDEST = { computer: 280, phone: 132 };
+const PHONE = matchMedia('(max-width: 640px)');
 
 interface Props {
   reading: Reading;
@@ -58,7 +61,7 @@ function classify(reading: Reading, sheet: number): Classified {
   const kinds = new Map<string, Kind>();
   const heads = new Set<number>();
   for (const cell of cells) {
-    if (cell.kind === 'text' && cell.value.trim().toLowerCase() === 'due to date') heads.add(cell.row);
+    if (cell.kind === 'text' && /^\W*due\W*to\W*date\W*$/i.test(cell.value)) heads.add(cell.row);
   }
   cells.forEach((cell, i) => {
     const alone = !cells.some((other) => other.row === cell.row && other.column > cell.column);
@@ -91,13 +94,13 @@ function widthOf(cell: Cell, kind: Kind | undefined): number {
 }
 
 /** Columns wide enough for the values that cannot run over the next cell. */
-function widths({ cells, at, kinds }: Classified, columns: number): number[] {
+function widths({ cells, at, kinds }: Classified, columns: number, widest: number): number[] {
   const wide = Array.from({ length: columns }, () => 68);
   for (const cell of cells) {
     const free = cell.kind === 'text' && !at.has(key(cell.row, cell.column + 1));
     const kind = kinds.get(key(cell.row, cell.column));
     if (free && kind !== 'address' && kind !== 'head') continue;
-    wide[cell.column - 1] = Math.max(wide[cell.column - 1], Math.min(280, widthOf(cell, kind)));
+    wide[cell.column - 1] = Math.max(wide[cell.column - 1], Math.min(widest, widthOf(cell, kind)));
   }
   return wide;
 }
@@ -170,7 +173,14 @@ export function Sheet(props: Props) {
   const columns = Math.max(4, ...cells.map((cell) => cell.column));
   const [ready, setReady] = useState(false);
   useEffect(() => void document.fonts.load(`16px ${FONT}`).then(() => setReady(true)), []);
-  const wide = useMemo(() => widths(all, columns), [all, columns, ready]);
+  const [phone, setPhone] = useState(PHONE.matches);
+  useEffect(() => {
+    const update = () => setPhone(PHONE.matches);
+    PHONE.addEventListener('change', update);
+    return () => PHONE.removeEventListener('change', update);
+  }, []);
+  const widest = phone ? WIDEST.phone : WIDEST.computer;
+  const wide = useMemo(() => widths(all, columns, widest), [all, columns, widest, ready]);
   const spare = useMemo(() => lacking(all, wide), [all, wide]);
   const taken = NUMBERS + (margin ? MARGIN : 0) + wide.reduce((sum, width) => sum + width, 0);
   const order = useMemo(() => depths(cells), [cells]);
@@ -204,11 +214,14 @@ export function Sheet(props: Props) {
   const box = useRef<HTMLDivElement>(null);
   const pointed = refusal || changes.length > 0 ? selected && cellName(selected) : null;
   useEffect(() => {
-    const cell = pointed && box.current?.querySelector<HTMLElement>('td.selected');
+    const cell = pointed && box.current?.querySelector<HTMLTableCellElement>('td.selected');
     if (!cell) return;
     const { offsetLeft: from, offsetWidth: width } = cell;
     const { scrollLeft: left, clientWidth: seen } = box.current!;
-    if (from < left || from + width > left + seen) box.current!.scrollTo({ left: from - seen / 3 });
+    // On a phone, the first column stays in place.
+    const fixed = PHONE.matches ? NUMBERS + wide[0] : 0;
+    if (cell.cellIndex === 1 || (from >= left + fixed && from + width <= left + seen)) return;
+    box.current!.scrollTo({ left: from - Math.max(fixed + 8, seen / 3) });
   }, [pointed]);
 
   const rows = useMemo(() => rowsOf(cells), [cells]);
@@ -269,6 +282,7 @@ export function Sheet(props: Props) {
                   const classes = [
                     cell && kinds.get(key(row, i + 1)),
                     cell && cell.kind !== 'text' && 'figure',
+                    cell && at.has(key(row, i + 2)) && 'short',
                     same(selected, place) && 'selected',
                     change && 'changed',
                     lit && 'fresh',

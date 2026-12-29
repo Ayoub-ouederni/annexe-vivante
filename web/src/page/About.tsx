@@ -14,8 +14,8 @@ export function About() {
             administrator, and its code cannot be replaced.
           </p>
           <p>
-            Its engine was compared with LibreOffice on 46,000 random formulas and tried on 970 real
-            workbooks. This page runs the same code.
+            Its engine finds the same results as LibreOffice on 7,920 random formulas, and answers by name to
+            16,000 damaged files: both are in its tests. This page runs the same code.
           </p>
         </section>
         <section>

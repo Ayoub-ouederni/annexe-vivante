@@ -2,7 +2,7 @@
 
 import { Address, contract, Operation, type rpc, xdr } from '@stellar/stellar-sdk';
 import { join, sha256, toHex } from './bytes';
-import type { Change, Effect, Refusal, Share } from './engine';
+import type { Change, Refusal, Share } from './engine';
 import { Rejected, type Network, type Receipt, type Signer } from './network';
 import entries from './schedule.spec.json';
 
@@ -31,7 +31,7 @@ export interface Status {
   held: bigint;
   available: bigint;
   payees: Payee[];
-  /** The number of an error, when the active version cannot share the money received. */
+  /** The number of an error, when a line of the active version breaks for the money received. */
   problem: number | null;
   /** The files waiting for signatures. */
   waiting: Uint8Array[];
@@ -49,6 +49,7 @@ export interface Review {
 
 export interface Proposal {
   proposer: string;
+  /** The active version when it was proposed. */
   replaces: number;
   expires_at: bigint;
   review: Review;
@@ -146,16 +147,13 @@ export class Schedule {
     return toVerdict(await this.read('check', { file }));
   }
 
-  preview(total: bigint): Promise<Share[]> {
-    return this.read('preview', { total });
+  /** What a waiting version, or the active one, gives to each person for some total. */
+  preview(fileHash: Uint8Array | null, total: bigint): Promise<Share[]> {
+    return this.read('preview', { file_hash: fileHash ?? undefined, total });
   }
 
   proposal(fileHash: Uint8Array): Promise<Proposal> {
     return this.read('proposal', { file_hash: fileHash });
-  }
-
-  effects(fileHash: Uint8Array, total: bigint): Promise<Effect[]> {
-    return this.read('effects', { file_hash: fileHash, total });
   }
 
   version(number: number): Promise<Version> {

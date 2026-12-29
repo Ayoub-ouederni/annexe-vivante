@@ -45,7 +45,7 @@ export function useCase(schedule: Schedule | null) {
       ]);
       const current = proposals
         .map((proposal, i) => ({ proposal: proposal as Proposal, hash: status.waiting[i] }))
-        .filter(({ proposal }) => proposal?.replaces === status.version);
+        .filter(({ proposal }) => proposal && Number(proposal.expires_at) * 1000 > Date.now());
       const waiting = await Promise.all(
         current.map(async (one) => ({ ...one, file: await fileOf(one.proposal.review) })),
       );

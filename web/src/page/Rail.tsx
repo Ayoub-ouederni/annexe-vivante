@@ -353,26 +353,28 @@ const Reason = ({ refusal }: { refusal: Refusal }) => (
 );
 
 function Running(props: Props & { known: Case }) {
-  const { known, hands, actions, payday, story, keeper, nameOf, signerFor } = props;
+  const { known, reading, hands, actions, payday, story, keeper, nameOf, signerFor } = props;
   const { status } = known;
   const held = status.payees.filter((payee) => payee.held > 0n);
   const toClaim = held.map(({ address }) => signerFor(address)).filter((one): one is Signer => Boolean(one));
   const called = (payees: Payee[]) => listNames(payees.map(({ address }) => shortName(nameOf(address))));
   const got = (payee: Payee) => payee.paid + payee.held;
-  const ahead = status.payees.filter((payee) => got(payee) > payee.due);
-  const [amount, setAmount] = useState('18,400');
-  const units = parseAmount(amount);
+  const ahead = status.problem === null ? status.payees.filter((payee) => got(payee) > payee.due) : [];
   const round = status.received === 0n ? 0 : status.received === 18_400n * ONE ? 1 : 2;
-  useEffect(() => {
-    if (round > 0) setAmount('10,000');
-  }, [round]);
+  const [typed, setTyped] = useState<string | null>(null);
+  const amount = typed ?? (round === 0 ? '18,400' : '10,000');
+  const units = parseAmount(amount);
   const late = payday?.cuts.filter((cut) => cut.held).map((cut) => shortName(cut.name)) ?? [];
   const investors = payday?.cuts.find((cut) => cut.name === 'Investors');
 
   return (
     <>
       {status.problem !== null && (
-        <p class="problem">Payments have stopped: {explainCode(status.problem).toLowerCase()}</p>
+        <p class="problem">
+          {reading.refused ? reasonText(reading.refused) : explainCode(status.problem)}{' '}
+          {reading.refused?.cell && `See ${reading.refused.cell}. `}
+          Until this is corrected, that line may get nothing. The others are paid.
+        </p>
       )}
       {payday && (
         <section>
@@ -418,7 +420,9 @@ function Running(props: Props & { known: Case }) {
             class="pay"
             onSubmit={(event) => {
               event.preventDefault();
-              if (units) actions.pay(units);
+              if (!units) return;
+              actions.pay(units);
+              setTyped(null);
             }}
           >
             <label for="amount">{payday ? 'And if more comes in?' : 'Amount'}</label>
@@ -427,7 +431,7 @@ function Running(props: Props & { known: Case }) {
               inputMode="decimal"
               autocomplete="off"
               value={amount}
-              onInput={(event) => setAmount(event.currentTarget.value)}
+              onInput={(event) => setTyped(event.currentTarget.value)}
             />
             <button class={round < 2 || !story ? 'main' : ''} disabled={!units}>
               Pay {units ? formatAmount(units) : ''}

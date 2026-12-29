@@ -2,12 +2,12 @@
 
 import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit/sdk';
 import { Networks } from '@creit.tech/stellar-wallets-kit/types';
-import { AlbedoModule } from '@creit.tech/stellar-wallets-kit/modules/albedo';
+import { ALBEDO_ID, AlbedoModule } from '@creit.tech/stellar-wallets-kit/modules/albedo';
 import { HanaModule } from '@creit.tech/stellar-wallets-kit/modules/hana';
 import { LobstrModule } from '@creit.tech/stellar-wallets-kit/modules/lobstr';
 import { RabetModule } from '@creit.tech/stellar-wallets-kit/modules/rabet';
 import { VarialModule } from '@creit.tech/stellar-wallets-kit/modules/varial';
-import { xBullModule } from '@creit.tech/stellar-wallets-kit/modules/xbull';
+import { XBULL_ID, xBullModule } from '@creit.tech/stellar-wallets-kit/modules/xbull';
 import { PASSPHRASE, type Signer } from '../lib/network';
 
 StellarWalletsKit.init({
@@ -25,8 +25,13 @@ StellarWalletsKit.init({
 /** The wallets this browser can use first. */
 export async function listWallets() {
   const wallets = await StellarWalletsKit.refreshSupportedWallets();
-  return wallets.sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable));
+  return wallets
+    .sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable))
+    .map((wallet) => ({ ...wallet, onItsSite: opensItsSite(wallet.id) }));
 }
+
+/** These two need no extension: they open their own page. */
+const opensItsSite = (id: string) => id === ALBEDO_ID || (id === XBULL_ID && !('xBullSDK' in window));
 
 export async function openWallet(id: string): Promise<Signer> {
   StellarWalletsKit.setWallet(id);
