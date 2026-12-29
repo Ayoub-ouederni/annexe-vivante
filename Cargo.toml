@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/Ayoub-ouederni/annexe-vivante"
+
+[workspace.dependencies]
+engine = { path = "crates/engine" }
+settlement = { path = "crates/settlement" }
+soroban-sdk = "=30.1.0"
+
+[profile.release]
+opt-level = 3
+overflow-checks = true
+debug = 0
+strip = "symbols"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+# Same code, but fast to build and with panics that tests can catch.
+[profile.lab]
+inherits = "release"
+panic = "unwind"
+lto = false
+codegen-units = 16
