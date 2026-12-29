@@ -129,6 +129,12 @@ impl<'a> Archive<'a> {
             .collect();
         write(&parts)
     }
+
+    /// The same archive without one part.
+    #[cfg(feature = "tools")]
+    pub fn without_part(&self, name: &[u8]) -> Text {
+        write(&self.parts.iter().filter(|part| part.name != name).cloned().collect::<Vec<Part>>())
+    }
 }
 
 /// The work to read a part: its bytes, its elements and its `&codes;`.

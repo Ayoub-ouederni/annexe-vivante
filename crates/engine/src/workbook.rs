@@ -75,6 +75,17 @@ impl Workbook {
     }
 }
 
+/// The parts of the file that hold the sheets, in order.
+#[cfg(feature = "tools")]
+pub fn sheet_parts(file: &[u8]) -> Result<Vec<Text>, Refusal> {
+    let mut archive = Archive::open(file)?;
+    let main = find_main_part(&mut archive)?;
+    let relations = Relations::of(&mut archive, &main)?;
+    let outline = read_outline(&required(&mut archive, &main)?)?;
+    let part = |id: &Text| relations.by_id(id).map(|relation| relation.target.clone());
+    outline.relation_ids.iter().map(|id| part(id).ok_or(Reason::ArchiveDamaged.into())).collect()
+}
+
 fn contains(text: &[u8], piece: &[u8]) -> bool {
     text.windows(piece.len()).any(|window| window.eq_ignore_ascii_case(piece))
 }

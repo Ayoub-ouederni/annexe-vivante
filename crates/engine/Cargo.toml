@@ -10,6 +10,8 @@ repository.workspace = true
 doctest = false
 
 [features]
+# What changes a file, for the page. The contract only reads.
+tools = []
 # Raises the size limits, to try the engine on workbooks no contract could read. Only for crates/lab.
 lab = []
 
