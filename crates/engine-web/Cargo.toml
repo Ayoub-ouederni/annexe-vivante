@@ -11,9 +11,15 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 doctest = false
 
+[features]
+# Reads a workbook that was not made for the contract, and makes one that it accepts. Built apart:
+# it raises the size limits, while everything else must have those of the contract.
+old = ["engine/lab", "dep:miniz_oxide"]
+
 [dependencies]
 engine = { workspace = true, features = ["tools"] }
 sha2 = { version = "0.10", default-features = false }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
 
 [dev-dependencies]
 miniz_oxide = "0.8"

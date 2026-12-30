@@ -109,18 +109,18 @@ fn required(archive: &mut Archive, name: &[u8]) -> Result<Text, Refusal> {
     archive.read(name)?.ok_or_else(|| Refusal::new(Reason::ArchiveDamaged).found(name))
 }
 
-struct Relation {
-    id: Text,
-    kind: Text,
-    target: Text,
+pub struct Relation {
+    pub id: Text,
+    pub kind: Text,
+    pub target: Text,
 }
 
 /// How one part of the file points to the others.
-struct Relations(Vec<Relation>);
+pub struct Relations(Vec<Relation>);
 
 impl Relations {
     /// The relations of a part, or of the whole package when `part` is empty.
-    fn of(archive: &mut Archive, part: &[u8]) -> Result<Self, Refusal> {
+    pub fn of(archive: &mut Archive, part: &[u8]) -> Result<Self, Refusal> {
         let slash = part.iter().rposition(|c| *c == b'/').map_or(0, |i| i + 1);
         let (folder, name) = part.split_at(slash);
         let file = [folder, b"_rels/", name, b".rels"].concat();
@@ -152,11 +152,11 @@ impl Relations {
         }
     }
 
-    fn by_kind<'a>(&'a self, ending: &'a [u8]) -> impl Iterator<Item = &'a Relation> {
+    pub fn by_kind<'a>(&'a self, ending: &'a [u8]) -> impl Iterator<Item = &'a Relation> {
         self.0.iter().filter(move |relation| relation.kind.ends_with(ending))
     }
 
-    fn by_id(&self, id: &[u8]) -> Option<&Relation> {
+    pub fn by_id(&self, id: &[u8]) -> Option<&Relation> {
         self.0.iter().find(|relation| relation.id == id)
     }
 }
@@ -184,7 +184,7 @@ fn resolve(folder: &[u8], target: &[u8]) -> Text {
     }
 }
 
-fn find_main_part(archive: &mut Archive) -> Result<Text, Refusal> {
+pub fn find_main_part(archive: &mut Archive) -> Result<Text, Refusal> {
     let relations = Relations::of(archive, b"")?;
     let mut mains = relations.by_kind(b"/officeDocument");
     match (mains.next(), mains.next()) {
@@ -239,7 +239,7 @@ fn read_outline(source: &[u8]) -> Result<Outline, Refusal> {
 
 /// Texts used by several cells are stored once, in a part of their own.
 #[inline(never)]
-fn read_shared_strings(source: &[u8]) -> Result<Vec<Text>, Refusal> {
+pub fn read_shared_strings(source: &[u8]) -> Result<Vec<Text>, Refusal> {
     let mut reader = Reader::new(source);
     let mut strings = Vec::new();
     loop {
@@ -253,7 +253,7 @@ fn read_shared_strings(source: &[u8]) -> Result<Vec<Text>, Refusal> {
 
 /// The text of an `<si>` or `<is>` element: its `<t>` pieces, without the pronunciation guides.
 #[inline(never)]
-fn rich_text(reader: &mut Reader, end: &[u8]) -> Result<Text, Refusal> {
+pub fn rich_text(reader: &mut Reader, end: &[u8]) -> Result<Text, Refusal> {
     let mut text = Text::new();
     loop {
         match reader.event()? {

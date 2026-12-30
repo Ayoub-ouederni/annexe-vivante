@@ -12,7 +12,8 @@ doctest = false
 [features]
 # What changes a file, for the page. The contract only reads.
 tools = []
-# Raises the size limits, to try the engine on workbooks no contract could read. Only for crates/lab.
+# Raises the size limits, to read workbooks no contract could read: in crates/lab, and when the page
+# prepares an old file.
 lab = []
 
 [dev-dependencies]

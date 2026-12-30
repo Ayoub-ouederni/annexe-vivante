@@ -4,5 +4,7 @@ mod archive;
 mod inflate;
 pub mod xml;
 
+#[cfg(feature = "tools")]
+pub use archive::pack_small;
 pub use archive::{crc32, pack, Archive};
 pub use inflate::inflate;

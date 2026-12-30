@@ -160,6 +160,20 @@ pub fn pack(parts: &[(&[u8], &[u8])]) -> Text {
     write(&parts)
 }
 
+/// An archive made of parts that `deflate` made smaller, in this order.
+#[cfg(feature = "tools")]
+pub fn pack_small(parts: &[(&[u8], &[u8])], deflate: fn(&[u8]) -> Vec<u8>) -> Text {
+    let packed: Vec<Vec<u8>> = parts.iter().map(|(_, content)| deflate(content)).collect();
+    let parts = parts.iter().zip(&packed).map(|((name, content), packed)| Part {
+        name,
+        method: DEFLATED,
+        checksum: crc32(content),
+        packed,
+        size: content.len(),
+    });
+    write(&parts.collect::<Vec<Part>>())
+}
+
 fn write(parts: &[Part]) -> Text {
     let mut file = Text::new();
     let mut directory = Text::new();

@@ -128,3 +128,65 @@ fn read_edit(line: &[u8]) -> Option<edit::Edit> {
     let entry = if kind == b"forged" { edit::Entry::Forged(text) } else { edit::Entry::Typed(text) };
     Some(edit::Edit { at, entry })
 }
+
+/// What reads an old workbook: see [`crate::old`]. In a file of its own.
+#[cfg(feature = "old")]
+mod old {
+    use super::{answer, argument, json};
+    use crate::old::{adopt, problems, read_plan, read_position, show, Old};
+    use crate::view::refusal;
+    use crate::Json;
+    use alloc::vec::Vec;
+    use engine::number::Number;
+
+    /// The cells of a file, or why it cannot be read at all.
+    #[no_mangle]
+    pub unsafe extern "C" fn old_grid(file: *const u8, length: usize) -> u64 {
+        json(Some(match Old::read(argument(file, length)) {
+            Ok(old) => show::grid(&old),
+            Err(problem) => Json::Object(alloc::vec![("refused", refusal(&problem))]),
+        }))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn old_trace(file: *const u8, length: usize, at: *const u8, at_length: usize) -> u64 {
+        let fields: Vec<&[u8]> = argument(at, at_length).split(|c| *c == b'\t').collect();
+        let old = Old::read(argument(file, length)).ok();
+        json(old.zip(read_position(&fields)).map(|(old, at)| show::trace(&old, at)))
+    }
+
+    /// `totals` are numbers separated by tabs.
+    #[no_mangle]
+    pub unsafe extern "C" fn old_try(
+        file: *const u8,
+        length: usize,
+        plan: *const u8,
+        plan_length: usize,
+        totals: *const u8,
+        totals_length: usize,
+    ) -> u64 {
+        let old = Old::read(argument(file, length)).ok();
+        let totals: Vec<Number> =
+            argument(totals, totals_length).split(|c| *c == b'\t').filter_map(Number::parse).collect();
+        json(old.zip(read_plan(argument(plan, plan_length))).map(|(old, plan)| adopt::try_out(&old, &plan, &totals)))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn old_report(file: *const u8, length: usize, plan: *const u8, plan_length: usize) -> u64 {
+        let old = Old::read(argument(file, length)).ok();
+        json(old.zip(read_plan(argument(plan, plan_length))).map(|(old, plan)| adopt::adopt(&old, &plan).report(&old)))
+    }
+
+    /// The new workbook. 0 when the report has problems.
+    #[no_mangle]
+    pub unsafe extern "C" fn old_adopt(file: *const u8, length: usize, plan: *const u8, plan_length: usize) -> u64 {
+        let old = Old::read(argument(file, length)).ok();
+        let made = old.zip(read_plan(argument(plan, plan_length)));
+        answer(made.and_then(|(old, plan)| adopt::adopt(&old, &plan).file))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn problems(file: *const u8, length: usize) -> u64 {
+        json(Some(problems::problems(argument(file, length)).iter().map(refusal).collect()))
+    }
+}

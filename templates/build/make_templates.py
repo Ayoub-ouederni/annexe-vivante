@@ -193,6 +193,51 @@ def label(people):
     return s.book
 
 
+def old_label():
+    """What a label really has: made for one payment at a time, by someone who never heard of us.
+
+    The page and the command turn it into a schedule. It holds the usual traps: an amount
+    "already paid back" to update by hand, a date that changes by itself, a hidden sheet."""
+    s = Sheet("Split", {"A": 36, "B": 16, "C": 16, "D": 44})
+    s.put("A1", "Paper Lanterns, first album", bold=True, size=16)
+    s.put("A2", "Printed on", color=SOFT)
+    s.put("B2", "=TODAY()", fmt="dd/mm/yyyy")
+    s.put("A4", "This payment", bold=True)
+    s.put("A5", "Received from the distributor")
+    s.put("B5", 12000, fmt="#,##0.00")
+    s.put("A6", "Distribution fee")
+    s.put("B6", 0.15, fmt="0%")
+    s.put("A7", "After the fee")
+    s.put("B7", "=B5*(1-B6)", fmt="#,##0.00")
+    s.put("A9", "Recording costs", bold=True)
+    s.put("A10", "Spent")
+    s.put("B10", "=Costs!B6", fmt="#,##0.00")
+    s.put("A11", "Already paid back")
+    s.put("B11", 0, fmt="#,##0.00")
+    s.put("A12", "Paid back this time")
+    s.put("B12", "=MIN(B7,B10-B11)", fmt="#,##0.00")
+    s.put("A13", "Left to share")
+    s.put("B13", "=B7-B12", fmt="#,##0.00")
+    for column, name in zip("ABC", ["Who", "Share", "To pay"]):
+        s.put(f"{column}15", name, bold=True)
+    for row, (name, share) in enumerate([("Zoé Marchetti", 0.35), ("Idris Bello", 0.15)], start=16):
+        s.put(f"A{row}", name)
+        s.put(f"B{row}", share, fmt="0%")
+        s.put(f"C{row}", f"=ROUND($B$13*B{row},2)", fmt="#,##0.00")
+    s.put("A18", "Paper Lanterns Records")
+    s.put("C18", "=B7-C16-C17", fmt="#,##0.00")
+    s.put("A19", "Total")
+    s.put("C19", "=SUM(C16:C18)", fmt="#,##0.00")
+    costs = s.book.create_sheet("Costs")
+    for row, (what, amount) in enumerate([("Studio, 6 days", 3000), ("Mixing", 1200), ("Mastering", 500), ("Sleeve", 300)], start=2):
+        costs[f"A{row}"], costs[f"B{row}"] = what, amount
+    costs["A6"], costs["B6"] = "Total", "=SUM(B2:B5)"
+    costs.sheet_state = "hidden"
+    notes = s.book.create_sheet("Contacts")
+    notes["A1"], notes["B1"] = "Zoé", "calls on Mondays"
+    return s.book
+
+
 def recalculate(sources: list[Path], out: Path):
     """Opens the files in LibreOffice, computes them and saves them as .xlsx."""
     with tempfile.TemporaryDirectory() as profile:
@@ -206,7 +251,9 @@ def recalculate(sources: list[Path], out: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=HERE.parent)
-    out = parser.parse_args().out.resolve()
+    parser.add_argument("--only", help="one of the files, without .xlsx")
+    options = parser.parse_args()
+    out = options.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     people = json.loads((HERE / "people.json").read_text())
     books = {
@@ -215,7 +262,10 @@ def main():
         "film-with-note": film(people, note="Statement of 30 June, sent to everyone"),
         "template-film": film_full(people),
         "template-label": label(people),
+        "old-label": old_label(),
     }
+    if options.only:
+        books = {options.only: books[options.only]}
     with tempfile.TemporaryDirectory() as tmp:
         sources = []
         for name, book in books.items():
@@ -223,6 +273,8 @@ def main():
             book.save(path)
             sources.append(path)
         recalculate(sources, out)
+    if options.only:
+        return print(out / f"{options.only}.xlsx")
     # The producer's 864 becomes 1,864: the formula says one thing, the screen another.
     forge(out / "film.xlsx", out / "film-forged.xlsx",
           "<f aca=\"false\">ROUND(B20*B9,2)</f><v>864</v>", "<f aca=\"false\">ROUND(B20*B9,2)</f><v>1864</v>")
