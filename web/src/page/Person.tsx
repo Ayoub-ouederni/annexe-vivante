@@ -205,7 +205,7 @@ export function Person({ world, address, person, wallet, onWallet }: Props) {
       <p class="hint">Amounts are what the contract receives altogether, not one payment.</p>
 
       <div class="news" role="status">
-        {busy && <p class="working">{busy}</p>}
+        {busy && !said && <p class="working">{busy}</p>}
         {problem && <p class="problem">{problem}</p>}
         {said && <p class="good">{said}</p>}
       </div>

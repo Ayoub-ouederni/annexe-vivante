@@ -90,70 +90,70 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
     <section class="desk create adopt">
       <div>
         <div class="paper compare">
-          <table>
-            <caption>
-              {draft.hasPast ? 'What each person gets from the new money' : 'What each person gets'}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">If the contract receives</th>
-                {totals.map((total, i) => (
-                  <th key={i} colSpan={2}>
-                    <input
-                      value={total}
-                      inputMode="decimal"
-                      aria-label={`Amount ${i + 1}`}
-                      size={9}
-                      onInput={(event) => {
-                        const text = event.currentTarget.value;
-                        setTotals(totals.map((one, other) => (other === i ? text : one)));
-                      }}
-                    />
-                  </th>
-                ))}
-              </tr>
-              <tr>
-                <td />
-                {totals.map((_, i) => [
-                  <td key={`${i}b`}>Your sheet</td>,
-                  <td key={`${i}a`} class="new">
-                    The contract
-                  </td>,
-                ])}
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((person, line) => (
-                <tr key={line}>
-                  <th scope="row">{person.name}</th>
-                  {totals.map((_, i) => {
-                    const share = after[i]?.[line]?.due;
-                    const sheet = before[i]?.[line] ?? '';
-                    const same = share !== undefined && isClose(share, fromCents(cents(sheet)));
-                    return [
-                      <td key={`${i}b`}>
-                        {Number.isFinite(Number(sheet)) ? formatAmount(fromCents(cents(sheet))) : sheet}
-                      </td>,
-                      <td key={`${i}a`} class={same ? 'new' : 'new less'}>
-                        {share === undefined ? '' : formatAmount(share)}
-                      </td>,
-                    ];
-                  })}
+          <h2>{draft.hasPast ? 'What each person gets from the new money' : 'What each person gets'}</h2>
+          <div class="amounts" tabIndex={0} role="region" aria-label="What each person gets">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">If the contract receives</th>
+                  {totals.map((total, i) => (
+                    <th key={i} colSpan={2}>
+                      <input
+                        value={total}
+                        inputMode="decimal"
+                        aria-label={`Amount ${i + 1}`}
+                        size={9}
+                        onInput={(event) => {
+                          const text = event.currentTarget.value;
+                          setTotals(totals.map((one, other) => (other === i ? text : one)));
+                        }}
+                      />
+                    </th>
+                  ))}
                 </tr>
-              ))}
-              {unshared >= 0 && (
-                <tr class="nobody">
-                  <th scope="row">Nobody</th>
-                  {left.map((rest, i) => [
-                    <td key={`${i}b`} />,
-                    <td key={`${i}a`} class="new less">
-                      {formatAmount(rest)}
+                <tr>
+                  <td />
+                  {totals.map((_, i) => [
+                    <td key={`${i}b`}>Your sheet</td>,
+                    <td key={`${i}a`} class="new">
+                      The contract
                     </td>,
                   ])}
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {people.map((person, line) => (
+                  <tr key={line}>
+                    <th scope="row">{person.name}</th>
+                    {totals.map((_, i) => {
+                      const share = after[i]?.[line]?.due;
+                      const sheet = before[i]?.[line] ?? '';
+                      const same = share !== undefined && isClose(share, fromCents(cents(sheet)));
+                      return [
+                        <td key={`${i}b`}>
+                          {Number.isFinite(Number(sheet)) ? formatAmount(fromCents(cents(sheet))) : sheet}
+                        </td>,
+                        <td key={`${i}a`} class={same ? 'new' : 'new less'}>
+                          {share === undefined ? '' : formatAmount(share)}
+                        </td>,
+                      ];
+                    })}
+                  </tr>
+                ))}
+                {unshared >= 0 && (
+                  <tr class="nobody">
+                    <th scope="row">Nobody</th>
+                    {left.map((rest, i) => [
+                      <td key={`${i}b`} />,
+                      <td key={`${i}a`} class="new less">
+                        {formatAmount(rest)}
+                      </td>,
+                    ])}
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
         {newReading?.grid && (
           <div class="paper">

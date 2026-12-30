@@ -1381,17 +1381,16 @@ small {
 .alone > .hint {
   margin-top: 8px;
 }
-.compare {
+.compare .amounts {
   overflow-x: auto;
 }
 .compare table {
   width: 100%;
   border-collapse: collapse;
 }
-.compare caption {
+.compare h2 {
   padding: 16px 18px 12px;
-  font: 760 30px/1 var(--title);
-  text-align: left;
+  font-size: 30px;
 }
 .compare th,
 .compare td {
