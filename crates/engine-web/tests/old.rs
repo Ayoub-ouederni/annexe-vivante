@@ -215,7 +215,10 @@ fn a_schedule_with_several_mistakes_names_them_all() {
 
 #[test]
 fn a_plan_is_read_from_text() {
-    let plan = read_plan(b"title\tA film\nincome\t0\t5\t2\nbefore\t500\nfix\t1\t2\t3\t0\nline\t0\t7\t3\tGABC\t12.5\tZo\xc3\xa9").unwrap();
+    let plan = read_plan(
+        b"title\tA film\nincome\t0\t5\t2\nbefore\t500\nfix\t1\t2\t3\t0\nline\t0\t7\t3\tGABC\t12.5\tZo\xc3\xa9",
+    )
+    .unwrap();
     assert_eq!((plan.income, plan.before, plan.compact), (at(0, "B5"), Some(Number::from_int(500)), false));
     assert_eq!(plan.fixes, [(at(1, "C2"), b"0".to_vec())]);
     assert_eq!(plan.lines[0].name, "Zoé".as_bytes());

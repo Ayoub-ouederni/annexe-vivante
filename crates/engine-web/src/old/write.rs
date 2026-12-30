@@ -89,8 +89,7 @@ pub fn write(old: &Old, pages: &[Page], names: &[Name]) -> Text {
     let types = content_types(parts.iter().map(|(name, _)| name.as_str()));
     let mut all = vec![("[Content_Types].xml".to_string(), types), ("_rels/.rels".into(), ROOT.as_bytes().to_vec())];
     all.append(&mut parts);
-    let all: Vec<(&[u8], &[u8])> =
-        all.iter().map(|(name, content)| (name.as_bytes(), content.as_slice())).collect();
+    let all: Vec<(&[u8], &[u8])> = all.iter().map(|(name, content)| (name.as_bytes(), content.as_slice())).collect();
     pack_small(&all, |content| miniz_oxide::deflate::compress_to_vec(content, 9))
 }
 
@@ -126,9 +125,8 @@ fn kind_of(name: &str) -> (&'static str, &'static str) {
 }
 
 fn relations<'a>(names: impl Iterator<Item = &'a str>) -> Text {
-    let mut xml = format!(
-        r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#
-    );
+    let mut xml =
+        format!(r#"{DECLARATION}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#);
     for (i, name) in names.enumerate() {
         let target = name.strip_prefix("xl/").unwrap_or(name);
         xml += &format!(r#"<Relationship Id="rId{}" Type="{LINKS}/{}" Target="{target}"/>"#, i + 1, kind_of(name).0);
@@ -362,9 +360,11 @@ fn with_ours(source: &[u8]) -> Result<Option<(Text, u32)>, Refusal> {
         );
     }
     let mut styles = source.to_vec();
-    for (list, added, count) in
-        [("cellXfs", ours.as_str(), looks + OURS.len() as u32), ("fills", FILLS, fills + 3), ("fonts", FONTS, fonts + 5)]
-    {
+    for (list, added, count) in [
+        ("cellXfs", ours.as_str(), looks + OURS.len() as u32),
+        ("fills", FILLS, fills + 3),
+        ("fonts", FONTS, fonts + 5),
+    ] {
         let Some(longer) = append(&styles, list, added, count) else { return Ok(None) };
         styles = longer;
     }

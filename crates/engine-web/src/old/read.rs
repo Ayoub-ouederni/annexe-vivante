@@ -101,7 +101,8 @@ impl Old {
             let holds = |piece: &[u8]| name.windows(piece.len()).any(|window| window.eq_ignore_ascii_case(piece));
             old.macros |= holds(b"vbaProject") || holds(b"macrosheets/");
             old.links |= holds(b"externalLinks/");
-            old.extras |= [&b"drawings/"[..], b"charts/", b"media/", b"comments", b"pivotTables/"].into_iter().any(holds);
+            old.extras |=
+                [&b"drawings/"[..], b"charts/", b"media/", b"comments", b"pivotTables/"].into_iter().any(holds);
         }
         let main = find_main_part(&mut archive)?;
         let relations = Relations::of(&mut archive, &main)?;
@@ -201,7 +202,9 @@ impl Sheet {
     /// Whether a cell lies under a merged area, where only the first cell shows.
     pub fn covers(merge: &[u8], at: Position) -> bool {
         Self::area_of(merge).is_some_and(|[top, left, bottom, right]| {
-            (top..=bottom).contains(&at.row) && (left..=right).contains(&at.column) && (at.row, at.column) != (top, left)
+            (top..=bottom).contains(&at.row)
+                && (left..=right).contains(&at.column)
+                && (at.row, at.column) != (top, left)
         })
     }
 }
@@ -313,8 +316,7 @@ impl<'a> SheetReader<'a, '_> {
 
     fn cell(&mut self, element: &Element, at: Position, shared: &mut Shared) -> Result<Cell, Refusal> {
         let kind = element.attribute(b"t").unwrap_or(b"n");
-        let mut cell =
-            Cell { at, style: element.number(b"s"), formula: None, stored: Value::Empty, strange: None };
+        let mut cell = Cell { at, style: element.number(b"s"), formula: None, stored: Value::Empty, strange: None };
         while let Some(element) = self.child(b"c")? {
             match element.name {
                 b"f" => self.formula(&element, &mut cell, shared)?,

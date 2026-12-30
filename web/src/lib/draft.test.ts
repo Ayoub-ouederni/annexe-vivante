@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, test } from 'vitest';
 import { formatAmount, ONE } from './amounts';
-import { compare, oneByOne, plain, standIns } from './compare';
+import { compare, oneByOne, plain, standIns, wrongAmount } from './compare';
 import {
   addressIn,
   answerPath,
@@ -129,6 +129,13 @@ test('amounts are read as people type them', () => {
   expect(plain('1 234,50')).toBe('1234.50');
   expect(plain('12,5')).toBe('12.5');
   for (const text of ['', '-5', '1e3', 'ten', '12.']) expect(plain(text)).toBe('');
+});
+
+test('what is not an amount is said in words', () => {
+  for (const fine of ['', '0', '1,250.50', '999999999999']) expect(wrongAmount(fine)).toBe('');
+  expect(wrongAmount('abc')).toContain('“abc” is not an amount');
+  expect(wrongAmount('-200')).toContain('below zero');
+  expect(wrongAmount('999999999999999')).toContain('more than the contract can hold');
 });
 
 test('a statement is a PDF, however long', async () => {

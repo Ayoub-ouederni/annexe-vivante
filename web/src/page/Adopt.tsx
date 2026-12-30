@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { formatAmount, formatNumber } from '../lib/amounts';
 import { cellName, type Position } from '../lib/cells';
-import { cents, fromCents, oneByOne, plain } from '../lib/compare';
+import { cents, fromCents, oneByOne, plain, wrongAmount } from '../lib/compare';
 import {
   cellAt,
   fileOf,
@@ -56,6 +56,8 @@ export function Adopt(props: Props) {
   const [clicked, setClicked] = useState<Position | null>(draft.income ?? null);
   /** The first name of a table, waiting for its first amount. */
   const [firstName, setFirstName] = useState<Position | null>(null);
+  /** What is wrong with the last click. */
+  const [missed, setMissed] = useState('');
 
   const change = (changes: Partial<Draft>) => {
     const next = { ...draft, ...changes };
@@ -64,6 +66,7 @@ export function Adopt(props: Props) {
   };
   const go = (next: AdoptStep) => {
     setStep(next);
+    setMissed('');
     if (next === 'money') setClicked(draft.income ?? null);
     scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -78,7 +81,14 @@ export function Adopt(props: Props) {
   const pickMoney = (at: Position) => {
     setClicked(at);
     const cell = cellAt(grid, at);
-    const canHold = !cell || cell.kind === 'empty' || cell.kind === 'number';
+    const canHold = !cell || cell.kind === 'empty' || (cell.kind === 'number' && cell.look !== 'percent');
+    setMissed(
+      cell?.kind === 'text'
+        ? `${cellName(at)} holds words. Click a number.`
+        : cell?.look === 'percent' && !cell.formula
+          ? `${cellName(at)} is a percentage, not money. Click an amount.`
+          : '',
+    );
     if (canHold && !cell?.formula) {
       // Other choices were made for another cell.
       change({ income: at, people: [], habit: undefined, fixes: [], hasPast: null, past: '' });
@@ -86,6 +96,13 @@ export function Adopt(props: Props) {
   };
   const pickPeople = (at: Position) => {
     const cell = cellAt(grid, at);
+    setMissed(
+      cell?.kind === 'text' || (cell?.kind === 'number' && firstName)
+        ? ''
+        : firstName
+          ? `${cellName(at)} holds no amount. Click the amount of ${cellAt(grid, firstName)?.value.trim()}.`
+          : `${cellName(at)} holds no words. Click the name first, then the amount.`,
+    );
     if (cell?.kind === 'text') setFirstName(at);
     else if (cell?.kind === 'number' && firstName) {
       const found = peopleFrom(grid, firstName, at, follow);
@@ -97,13 +114,16 @@ export function Adopt(props: Props) {
   };
   const pickFix = (at: Position) => {
     const cell = cellAt(grid, at);
-    if (cell?.kind !== 'number' || cell.formula || (draft.income && isSame(draft.income, at))) return;
+    const isFree = cell?.kind === 'number' && !cell.formula && !(draft.income && isSame(draft.income, at));
+    setMissed(isFree ? '' : `${cellName(at)} is not a number that you type after each payment.`);
+    if (!isFree) return;
     const others = draft.fixes.filter((fix) => !isSame(fix, at));
     if (others.length === draft.fixes.length) change({ fixes: [...others, { ...at, text: '0' }] });
     else change({ fixes: others });
   };
 
-  const onSelect = { money: pickMoney, people: pickPeople, habit: pickFix }[step as string];
+  const picks = draft.habit === 'replace' ? pickFix : undefined;
+  const onSelect = { money: pickMoney, people: pickPeople, habit: picks }[step as string];
   const markOf = (at: Position): string | undefined => {
     if (draft.income && isSame(draft.income, at)) return 'income';
     if (firstName && isSame(firstName, at)) return 'chosen';
@@ -115,7 +135,20 @@ export function Adopt(props: Props) {
   };
 
   const reading: Reading = useMemo(() => ({ grid }), [grid]);
-  const questions = { old, grid, file, draft, change, clicked, trace, firstName, pickMoney, move };
+  const questions = {
+    old,
+    grid,
+    file,
+    draft,
+    change,
+    clicked,
+    trace,
+    follow,
+    firstName,
+    missed,
+    pickMoney,
+    move,
+  };
   if (step === 'result') {
     return (
       <Result
@@ -130,18 +163,21 @@ export function Adopt(props: Props) {
   }
   return (
     <section class="desk create adopt">
-      <div class="paper">
-        <Sheet
-          reading={reading}
-          selected={{ sheet: shown, row: 0, column: 0 }}
-          onSelect={onSelect}
-          markOf={markOf}
-        />
-        <SheetTabs
-          sheets={grid.sheets.map((name, i) => (grid.hidden[i] ? `${name} (hidden)` : name))}
-          shown={shown}
-          onShow={setShown}
-        />
+      <div>
+        <div class="paper">
+          <Sheet
+            reading={reading}
+            selected={{ sheet: shown, row: 0, column: 0 }}
+            onSelect={onSelect}
+            markOf={markOf}
+          />
+          <SheetTabs
+            sheets={grid.sheets.map((name, i) => (grid.hidden[i] ? `${name} (hidden)` : name))}
+            shown={shown}
+            onShow={setShown}
+          />
+        </div>
+        {onSelect && <Echo {...questions} step={step} />}
       </div>
       <aside class="rail">
         <Where step={step} />
@@ -182,9 +218,43 @@ interface Question {
   change: (changes: Partial<Draft>) => void;
   clicked: Position | null;
   trace: ReturnType<OldReader['trace']> | null;
+  /** The cells that change with the money. */
+  follow: Position[];
   firstName: Position | null;
+  missed: string;
   pickMoney: (at: Position) => void;
   move: (by: number) => void;
+}
+
+/**
+ * On a phone, the question is above the sheet and out of sight. What a click did is said again
+ * at the bottom of the screen, with the way back to the question.
+ */
+function Echo({ step, grid, draft, clicked, trace, firstName, missed }: Question & { step: AdoptStep }) {
+  const count = paidPeople(draft).length;
+  let words = '';
+  if (step === 'money') {
+    const value = clicked && cellAt(grid, clicked)?.value;
+    if (draft.income && trace?.typed[0]) {
+      words = `${cellName(draft.income)} ${describe(trace.typed[0])}${value ? `: ${formatNumber(value)}` : ''}`;
+    } else if (clicked && trace?.formula)
+      words = `${cellName(clicked)} is calculated. Choose where it comes from.`;
+  } else if (step === 'people') {
+    if (firstName) words = `Now click the amount of ${cellAt(grid, firstName)?.value.trim()}`;
+    else if (draft.people.length > 0) words = `${count} ${count === 1 ? 'person' : 'people'} to pay`;
+  } else if (draft.fixes.length > 0)
+    words = `${draft.fixes.map(cellName).join(', ')} starts again from the beginning`;
+  if (!missed && !words) return null;
+  return (
+    <div class={`echo ${missed ? 'missed' : ''}`} aria-hidden="true">
+      <p>{missed || words}</p>
+      {!missed && !firstName && (
+        <button tabIndex={-1} onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>
+          Go on
+        </button>
+      )}
+    </div>
+  );
 }
 
 const describe = (cell: { onRow: string; above: string; cell: string }) =>
@@ -193,7 +263,7 @@ const describe = (cell: { onRow: string; above: string; cell: string }) =>
 /** Percentages and small rates are not money. */
 const MOST_CHOICES = 8;
 
-function Money({ grid, draft, clicked, trace, pickMoney, move }: Question) {
+function Money({ grid, draft, clicked, trace, missed, pickMoney, move }: Question) {
   const cell = clicked && cellAt(grid, clicked);
   const choices = (trace?.formula ? trace.typed : [])
     .filter((one) => cellAt(grid, one)?.look !== 'percent' && !/^0?\.\d+$/.test(one.value))
@@ -203,7 +273,7 @@ function Money({ grid, draft, clicked, trace, pickMoney, move }: Question) {
     <>
       <h2>Click the cell where you write the money that comes in</h2>
       {!clicked && <p>The amount from your distributor, your platform or your sales agent.</p>}
-      {cell?.kind === 'text' && <p class="problem">{cellName(clicked!)} holds words. Click a number.</p>}
+      {missed && <p class="problem">{missed}</p>}
       {trace?.formula && (
         <>
           <p>
@@ -249,12 +319,17 @@ function Money({ grid, draft, clicked, trace, pickMoney, move }: Question) {
   );
 }
 
-function People({ draft, change, firstName, move }: Question) {
+function People({ grid, draft, change, follow, firstName, missed, move }: Question) {
   const { people } = draft;
   const edit = (i: number, changes: Partial<Draft['people'][number]>) =>
     change({ people: people.map((person, other) => (other === i ? { ...person, ...changes } : person)) });
   const count = paidPeople(draft).length;
   const isLong = count > 40;
+  const still = people.filter(({ amount }) => !follow.some((other) => isSame(other, amount)));
+  const amountOf = (at: Position) => {
+    const cell = cellAt(grid, at);
+    return cell?.shown ?? formatAmount(fromCents(cents(cell?.value ?? '')));
+  };
   return (
     <>
       <h2>
@@ -262,10 +337,16 @@ function People({ draft, change, firstName, move }: Question) {
           ? 'Now click the first amount'
           : people.length > 0
             ? 'Are these the people to pay?'
-            : 'Click the first name of the people you pay'}
+            : 'Click the name of the first person you pay'}
       </h2>
       {firstName && <p>The amount this person gets. The cells that change with the money are outlined.</p>}
-      {!firstName && people.length === 0 && <p>The page takes the names below it too.</p>}
+      {!firstName && people.length === 0 && (
+        <p>
+          Your sheet has no names? Click the words beside the amount, such as “Artist share”. You can write
+          the name after. The page takes the lines below too.
+        </p>
+      )}
+      {missed && <p class="problem">{missed}</p>}
       {people.length > 0 && (
         <ul class="people">
           {people.map((person, i) => (
@@ -282,13 +363,24 @@ function People({ draft, change, firstName, move }: Question) {
                 aria-label="Name"
                 onInput={(event) => edit(i, { name: event.currentTarget.value })}
               />
-              <small>{cellName(person.amount)}</small>
+              <small>
+                <b>{amountOf(person.amount)}</b> {cellName(person.amount)}
+              </small>
             </li>
           ))}
         </ul>
       )}
       {!firstName && people.length > 0 && (
-        <p class="hint">Untick the totals. Someone is missing? Click their name, then their amount.</p>
+        <p class="hint">
+          You can correct the names. Untick the totals. Someone is missing? Click their name, then their
+          amount.
+        </p>
+      )}
+      {!firstName && still.length > 0 && (
+        <p class="hint">
+          {still.map(({ amount }) => cellName(amount)).join(', ')} {still.length === 1 ? 'does' : 'do'} not
+          change with the money that comes in. Wrong column? Start this step again.
+        </p>
       )}
       {isLong && <p class="problem">A contract pays 40 people at most.</p>}
       <div class="actions">
@@ -313,7 +405,7 @@ const HABITS = [
   { habit: 'new', words: 'I write it somewhere else: a new row, a new column, a new file' },
 ] as const;
 
-function HabitQuestion({ old, grid, draft, change, move }: Question) {
+function HabitQuestion({ old, grid, draft, change, missed, move }: Question) {
   const income = draft.income!;
   const amount = Math.abs(Number(cellAt(grid, income)?.value)) || 10_000;
   const test = useMemo(
@@ -381,6 +473,7 @@ function HabitQuestion({ old, grid, draft, change, move }: Question) {
             Do you also update another cell after each payment, such as “already paid back”? Click it in the
             sheet.
           </p>
+          {missed && <p class="problem">{missed}</p>}
           {draft.fixes.map((fix, i) => (
             <label key={cellName(fix)} class="field">
               {cellName(fix)} at the very beginning
@@ -421,7 +514,10 @@ function Past({ old, grid, file, draft, change, move }: Question) {
   const isEditable = draft.habit === 'replace';
   const tooLittle = (i: number) =>
     draft.hasPast && people[i].paid !== '' && cents(plain(people[i].paid)) < cents(start[i]);
-  const wrong = people.some((person, i) => tooLittle(i) || (person.paid !== '' && !plain(person.paid)));
+  // What is not an amount comes first: “abc” is not a debt.
+  const typed = [...(draft.hasPast && isEditable ? [draft.past] : []), ...people.map(({ paid }) => paid)];
+  const unread = draft.hasPast ? typed.map(wrongAmount).find(Boolean) : undefined;
+  const debt = !unread && people.some((_, i) => tooLittle(i));
   const setPaid = (amount: Position, paid: string) =>
     change({ people: draft.people.map((one) => (isSame(one.amount, amount) ? { ...one, paid } : one)) });
   return (
@@ -471,7 +567,7 @@ function Past({ old, grid, file, draft, change, move }: Question) {
                 <input
                   inputMode="decimal"
                   aria-label={`Already paid to ${person.name}`}
-                  aria-invalid={tooLittle(i) || undefined}
+                  aria-invalid={tooLittle(i) || Boolean(wrongAmount(person.paid)) || undefined}
                   value={person.paid}
                   placeholder={formatAmount(fromCents(cents(start[i])))}
                   onInput={(event) => setPaid(person.amount, event.currentTarget.value)}
@@ -483,7 +579,8 @@ function Past({ old, grid, file, draft, change, move }: Question) {
             In grey, what the sheet gives until today. Type another amount if someone got more, such as an
             advance.
           </p>
-          {people.some((_, i) => tooLittle(i)) && (
+          {unread && <p class="problem">{unread}</p>}
+          {debt && (
             <p class="problem">
               You still owe this person money from before. Pay it first: the contract never received it.
             </p>
@@ -499,7 +596,13 @@ function Past({ old, grid, file, draft, change, move }: Question) {
       <div class="actions">
         <button
           class="main"
-          disabled={draft.hasPast === null || leftover || wrong || (draft.hasPast && !plain(draft.past))}
+          disabled={
+            draft.hasPast === null ||
+            leftover ||
+            debt ||
+            Boolean(unread) ||
+            (draft.hasPast && !plain(draft.past))
+          }
           onClick={() => move(1)}
         >
           Next

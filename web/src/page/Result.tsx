@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { formatAmount, formatNumber, ONE } from '../lib/amounts';
 import { cellName, locate, type Position } from '../lib/cells';
-import { cents, compare, fromCents, isClose, plain, someTotals, standIns } from '../lib/compare';
+import { cents, compare, fromCents, isClose, plain, someTotals, standIns, wrongAmount } from '../lib/compare';
 import { cellAt, paidPeople, planOf, type Draft } from '../lib/draft';
 import type { Reading, Refusal } from '../lib/engine';
 import type { OldGrid, OldReader, Prepared } from '../lib/old';
@@ -53,6 +53,7 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
     return { ...read, grid: { ...read.grid, cells } };
   }, [engine, made]);
   const unshared = left.findIndex((rest) => rest >= ONE);
+  const wrong = totals.map((total) => wrongAmount(total) || (Number(plain(total)) ? '' : 'Type an amount.'));
 
   return (
     <section class="desk create adopt">
@@ -70,6 +71,7 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
                         value={total}
                         inputMode="decimal"
                         aria-label={`Amount ${i + 1}`}
+                        aria-invalid={Boolean(wrong[i]) || undefined}
                         size={9}
                         onInput={(event) => {
                           const text = event.currentTarget.value;
@@ -96,13 +98,15 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
                     {totals.map((_, i) => {
                       const share = after[i][line];
                       const sheet = before[i]?.[line] ?? '';
+                      if (wrong[i]) return [<td key={`${i}b`} />, <td key={`${i}a`} class="new" />];
                       const same = share !== undefined && isClose(share, sheet);
+                      const rounded = fromCents(cents(sheet));
                       return [
                         <td key={`${i}b`}>
-                          {Number.isFinite(Number(sheet)) ? formatAmount(fromCents(cents(sheet))) : sheet}
+                          {Number.isFinite(Number(sheet)) ? formatAmount(rounded) : sheet}
                         </td>,
                         <td key={`${i}a`} class={same ? 'new' : 'new less'}>
-                          {share === undefined ? '' : formatAmount(share)}
+                          {share === undefined ? '' : formatAmount(same ? rounded : share)}
                         </td>,
                       ];
                     })}
@@ -122,6 +126,7 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
               </tbody>
             </table>
           </div>
+          {wrong.some(Boolean) && <p class="problem">{wrong.find(Boolean)}</p>}
         </div>
         {newReading?.grid && (
           <div class="paper">
@@ -182,7 +187,11 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
         )}
         <div class="actions">
           {problems.length === 0 && (
-            <button class="main" disabled={!isRead || !draft.title.trim()} onClick={onNext}>
+            <button
+              class="main"
+              disabled={!isRead || !draft.title.trim() || wrong.some(Boolean)}
+              onClick={onNext}
+            >
               Next
             </button>
           )}

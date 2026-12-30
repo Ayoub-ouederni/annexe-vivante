@@ -126,6 +126,8 @@ fn an_amount_is_explained_from_the_total_to_the_person() {
     assert!(steps[0].starts_with(r#""ROUND(B4*B7,2)""#));
     assert!(steps[3].starts_with(r#""ROUND(B20*B9,2)""#));
     assert!(explained.contains(r#""label":"Net profit","value":"11160""#));
+    // The name of the person, not the note between the name and the amount.
+    assert!(explained.contains(r#""label":"Maya Lind, producer""#));
     assert!(explained.contains(r#""isTotal":true"#));
     // Someone who is not in the table.
     assert!(explain::explain(&template("film"), 5, 0).is_none());

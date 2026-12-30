@@ -17,6 +17,7 @@ const LISTED: usize = 12;
 
 struct Calculation<'a> {
     workbook: &'a Workbook,
+    schedule: &'a Schedule,
     program: Program,
     values: Vec<Value>,
 }
@@ -35,7 +36,7 @@ pub fn explain(file: &[u8], line: usize, total: i128) -> Option<Json> {
     }
     let program = Program::new(Cells::new(workbook.cells.iter().map(|cell| cell.at).collect()), contents).ok()?;
     let values = program.run(Number::from_units(total, DECIMALS)?, u32::MAX).values;
-    let calculation = Calculation { workbook, program, values };
+    let calculation = Calculation { workbook, schedule: &schedule, program, values };
     let due = *schedule.due_at.get(line)?;
     let needed = calculation.needed(calculation.find(due)?);
     let steps = calculation.program.order.iter().map(|i| *i as usize).filter(|i| *needed.get(*i).unwrap_or(&false));
@@ -94,21 +95,21 @@ impl Calculation<'_> {
         fields
     }
 
-    /// The first text of the row, on the left of a cell. Without one, the nearest above it.
+    /// The name of the person for an amount due. For another cell, the nearest text on its left,
+    /// or without one, the nearest above it.
     fn label(&self, at: Position) -> Option<Text> {
-        let text_of = |cell: &engine::workbook::SourceCell| match (&cell.formula, &cell.stored) {
-            (None, Value::Text(text)) => Some(text.clone()),
-            _ => None,
+        if let Some(line) = self.schedule.due_at.iter().position(|due| *due == at) {
+            return Some(self.schedule.plan.lines[line].name.clone());
+        }
+        let nearest = |is_near: &dyn Fn(Position) -> bool| {
+            let mut cells = self.workbook.cells.iter().rev();
+            cells.find_map(|cell| match (&cell.formula, &cell.stored) {
+                (None, Value::Text(text)) if cell.at.sheet == at.sheet && is_near(cell.at) => Some(text.clone()),
+                _ => None,
+            })
         };
-        let cells = &self.workbook.cells;
-        let on_sheet = || cells.iter().filter(move |cell| cell.at.sheet == at.sheet);
-        let left = on_sheet().filter(|cell| cell.at.row == at.row && cell.at.column < at.column).find_map(text_of);
-        left.or_else(|| {
-            on_sheet()
-                .filter(|cell| cell.at.column == at.column && cell.at.row < at.row)
-                .filter_map(text_of)
-                .next_back()
-        })
+        nearest(&|other| other.row == at.row && other.column < at.column)
+            .or_else(|| nearest(&|other| other.column == at.column && other.row < at.row))
     }
 
     /// The formula cut in pieces: plain text, and references with the cells behind them.

@@ -263,7 +263,15 @@ export function Sheet(props: Props) {
     onSelect?.({ sheet, row, column });
   };
   return (
-    <div class="grid" ref={box} onKeyDown={onKeyDown} tabIndex={0} role="region" aria-label="The spreadsheet">
+    <div
+      class="grid"
+      ref={box}
+      onKeyDown={onKeyDown}
+      onScroll={({ currentTarget: grid }) => grid.toggleAttribute('data-moved', grid.scrollLeft > 0)}
+      tabIndex={0}
+      role="region"
+      aria-label="The spreadsheet"
+    >
       <table>
         <colgroup>
           <col style={{ width: `${NUMBERS}px` }} />

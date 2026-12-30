@@ -332,7 +332,9 @@ mod tests {
             let areas: Vec<_> = areas
                 .iter()
                 .map(|op| match op {
-                    Op::Area(area, _) => (area.sheet, area.first_row, area.first_column, area.last_row, area.last_column),
+                    Op::Area(area, _) => {
+                        (area.sheet, area.first_row, area.first_column, area.last_row, area.last_column)
+                    }
                     _ => unreachable!(),
                 })
                 .collect();

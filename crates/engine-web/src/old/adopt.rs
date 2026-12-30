@@ -158,10 +158,7 @@ impl Adopted {
             ("reworded", self.reworded.iter().map(|at| Json::Object(place(at))).collect()),
             ("lost", lost.iter().filter(|(_, is)| *is).map(|(name, _)| Json::from(*name)).collect()),
             ("cellsLeftOut", Json::Number(self.cells_left_out)),
-            (
-                "before",
-                self.before.iter().map(|amount| Value::Number(*amount).display().as_slice().into()).collect(),
-            ),
+            ("before", self.before.iter().map(|amount| Value::Number(*amount).display().as_slice().into()).collect()),
         ])
     }
 }
@@ -338,9 +335,10 @@ fn words_near(old: &Old, graph: &Graph, needed: &[bool]) -> Vec<Position> {
         above.push((cell.at.sheet, cell.at.column, cell.at));
     }
     for at in &wanted {
-        let over = above.iter().rev().find(|(sheet, column, word)| {
-            (*sheet, *column) == (at.sheet, at.column) && word.row < at.row
-        });
+        let over = above
+            .iter()
+            .rev()
+            .find(|(sheet, column, word)| (*sheet, *column) == (at.sheet, at.column) && word.row < at.row);
         words.extend(over.map(|(_, _, word)| *word));
     }
     words
@@ -450,7 +448,8 @@ impl<'a> Book<'a> {
         };
         let words = |text: &[u8]| Ok(Value::Text(text.to_vec()));
         put(1, 1, Look::Title, words(&plan.title));
-        let made = [b"Made from ", plan.source.as_slice(), b". The contract reads this sheet and pays each line."].concat();
+        let made =
+            [b"Made from ", plan.source.as_slice(), b". The contract reads this sheet and pays each line."].concat();
         put(2, 1, Look::Note, words(&made));
         put(TOTAL_ROW, 1, Look::Label, words(b"Total received to date"));
         let example = if plan.before.is_some() { Number::ZERO } else { plan.income_in(old) };
@@ -486,7 +485,8 @@ impl<'a> Book<'a> {
             put(row, due_column + 1, Look::Address, Ok(Value::Text(line.address.clone())));
         }
         let last = first + plan.lines.len() as u32 - 1;
-        let sum = [b"SUM(".as_slice(), &cell_name(first, due_column), b":", &cell_name(last, due_column), b")"].concat();
+        let sum =
+            [b"SUM(".as_slice(), &cell_name(first, due_column), b":", &cell_name(last, due_column), b")"].concat();
         put(last + 2, 1, Look::Note, words(b"Shared in all"));
         put(last + 2, due_column, Look::Money, Err(sum));
         put(last + 3, 1, Look::Note, words(b"Left in the contract"));
@@ -529,9 +529,8 @@ impl<'a> Book<'a> {
         for name in self.kept_names(old) {
             names.define(&name.name, name.sheet, &name.formula);
         }
-        let refuse = |reason, at: Position| {
-            Refusal::new(reason).at(&names.sheets[at.sheet as usize], at.row, at.column)
-        };
+        let refuse =
+            |reason, at: Position| Refusal::new(reason).at(&names.sheets[at.sheet as usize], at.row, at.column);
         let filled: Vec<usize> = (0..self.cells.len()).filter(|i| !self.cells[*i].is_blank()).collect();
         let mut contents = Vec::with_capacity(filled.len());
         for cell in filled.iter().map(|i| &self.cells[*i]) {

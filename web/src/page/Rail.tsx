@@ -4,6 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatAmount, formatChange, formatNumber, ONE, parseAmount } from '../lib/amounts';
 import { toHex } from '../lib/bytes';
+import { wrongAmount } from '../lib/compare';
 import type { Comparison, Reading, Refusal } from '../lib/engine';
 import { EXPLORER, type Signer } from '../lib/network';
 import { explainCode, type Payee, type Schedule } from '../lib/schedule';
@@ -436,6 +437,9 @@ function Running(props: Props & { known: Case }) {
             <button class={round < 2 || !story ? 'main' : ''} disabled={!units}>
               Pay {units ? formatAmount(units) : ''}
             </button>
+            {!units && amount.trim() && (
+              <p class="problem">{wrongAmount(amount) || 'Type an amount above zero.'}</p>
+            )}
           </form>
         ) : (
           <p class="hint">Connect a wallet to pay into it, or send money to its address from anywhere.</p>

@@ -11,6 +11,16 @@ export function plain(text: string): string {
   return /^\d+(\.\d+)?$/.test(number) ? number : '';
 }
 
+/** What is wrong with an amount that someone typed, in their words. Empty if it is one, or nothing. */
+export function wrongAmount(text: string): string {
+  const typed = text.trim();
+  const number = plain(typed.replace(/^[-−]/, ''));
+  if (!typed) return '';
+  if (!number) return `“${typed}” is not an amount. Type a number, such as 1,250.50.`;
+  if (number !== plain(typed)) return `${typed} is below zero. Type what was received or paid.`;
+  return number.split('.')[0].length > 12 ? `${typed} is more than the contract can hold.` : '';
+}
+
 /** In cents. What is not a number counts for nothing. */
 export const cents = (value: string) => {
   const number = Number(value);
@@ -38,6 +48,7 @@ export interface Compared {
   after: (bigint | undefined)[][];
   /** For each total, what goes to nobody. */
   left: bigint[];
+  /** For the totals that are amounts. */
   agrees: boolean;
 }
 
@@ -59,8 +70,10 @@ export function compare(
   const shares = received.map((total) => (made ? engine.dues(made, total) : null) ?? []);
   const after = shares.map((lines) => plan.lines.map((_, line) => lines[line]?.due));
   const left = received.map((total, i) => shares[i].reduce((rest, { due }) => rest - due, total));
-  const agrees = after.every((lines, i) =>
-    lines.every((due, line) => due !== undefined && isClose(due, before[i]?.[line] ?? '')),
+  const agrees = after.every(
+    (lines, i) =>
+      received[i] === 0n ||
+      lines.every((due, line) => due !== undefined && isClose(due, before[i]?.[line] ?? '')),
   );
   return { before, after, left, agrees };
 }

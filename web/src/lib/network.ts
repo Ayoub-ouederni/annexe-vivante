@@ -23,8 +23,12 @@ type HostFunctionCall = { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizatio
 export const PASSPHRASE = Networks.TESTNET;
 export const EXPLORER = 'https://stellar.expert/explorer/testnet';
 export const RPC = 'https://soroban-testnet.stellar.org';
-const SERVERS = [RPC, 'https://soroban-rpc.testnet.stellar.gateway.fm'];
+/** The second one must accept questions from a web page, which not all of them do. */
+const SERVERS = [RPC, 'https://rpc.ankr.com/stellar_testnet_soroban'];
 const FRIENDBOT = 'https://friendbot.stellar.org';
+
+/** In milliseconds: a server that says nothing for longer is left for the other one. */
+const PATIENCE = 15_000;
 
 /** Above the smallest fee, so that a busy test network does not leave us out. */
 const FEE = `${Number(BASE_FEE) * 100}`;
@@ -80,7 +84,7 @@ export interface Receipt {
 const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 export class Network {
-  private servers = SERVERS.map((url) => new rpc.Server(url));
+  private servers = SERVERS.map((url) => new rpc.Server(url, { timeout: PATIENCE }));
   /** The ledger of our last transaction. */
   private seen = 0;
 
@@ -319,5 +323,6 @@ function isSilence(error: unknown): boolean {
   if (!(error instanceof Error)) return /retry later/.test((error as { message?: string })?.message ?? '');
   const status = (error as { response?: { status?: number } }).response?.status;
   if (status) return status === 429 || status >= 500;
-  return error instanceof TypeError || /timeout|network|fetch/i.test(error.message);
+  // Safari says "Load failed" without a network, and "canceled" when a server was silent for too long.
+  return error instanceof TypeError || /timeout|network|fetch|load failed|cancel/i.test(error.message);
 }
