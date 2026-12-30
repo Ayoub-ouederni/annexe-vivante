@@ -13,15 +13,16 @@
     "play": "node prebuilt/cli/play.mjs",
     "play:usdc": "node prebuilt/cli/usdc.mjs",
     "attack": "node prebuilt/cli/attack.mjs",
+    "check": "node skills/live-schedule/schedule.mjs check",
     "deploy": "node prebuilt/cli/deploy.mjs",
     "extend": "node prebuilt/cli/extend.mjs",
     "measure": "node prebuilt/cli/measure.mjs",
     "dev": "vite",
     "build": "npm run build:rust && npm run build:page",
     "build:rust": "sh scripts/build-contract.sh && sh scripts/build-engine.sh && node scripts/write-spec.mjs",
-    "build:page": "tsc && vite build && vite build -c vite.scripts.config.ts",
+    "build:page": "tsc && vite build && vite build -c vite.scripts.config.ts && vite build -c vite.skill.config.ts",
     "test": "cargo test --workspace && npm run test:page",
-    "test:page": "vitest run --dir web/src",
+    "test:page": "vitest run --root . web/src scripts",
     "format": "prettier --write web scripts *.ts *.json"
   },
   "devDependencies": {

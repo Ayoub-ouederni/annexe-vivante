@@ -108,6 +108,16 @@ function widths({ cells, at, kinds }: Classified, columns: number, widest: numbe
   return wide;
 }
 
+/** The empty cells that a note can run over, before the next one that holds something. */
+function roomFor(cell: Cell, at: Map<string, Cell>, wide: number[]): string | undefined {
+  let room = wide[cell.column - 1] - 8;
+  for (let column = cell.column + 1; column <= wide.length; column++) {
+    if (at.has(key(cell.row, column))) return `${room}px`;
+    room += wide[column - 1];
+  }
+  return undefined;
+}
+
 /** What the last column lacks to show the notes that run over the empty cells next to them. */
 function lacking({ cells, at }: Classified, wide: number[]): number {
   const notes = cells.filter((cell) => cell.kind === 'text' && !at.has(key(cell.row, cell.column + 1)));
@@ -317,7 +327,11 @@ export function Sheet(props: Props) {
                       onClick={onSelect && (() => onSelect(place))}
                     >
                       {cell && (
-                        <span class="value" key={lit ? cell.value : ''}>
+                        <span
+                          class="value"
+                          key={lit ? cell.value : ''}
+                          style={cell.kind === 'text' ? { maxWidth: roomFor(cell, at, wide) } : undefined}
+                        >
                           {written(cell, kinds.get(key(row, i + 1)))}
                         </span>
                       )}

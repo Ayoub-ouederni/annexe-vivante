@@ -27,6 +27,16 @@ The table ends at the first row where both the payee and the address are empty. 
 
 Only letters and digits count in the texts above: capitals, spaces and punctuation do not matter.
 
+## 3. From an old file
+
+The page ("Your own file") and [the command](../skills/live-schedule/SKILL.md) add these two things to a copy of an existing workbook. The rules are few, and everything that changes is listed:
+
+- A new first sheet, `Live Schedule`, holds the total cell and the table. The amounts point to the cells of the old sheet.
+- The cell where the owner used to type the income now reads the total, plus what came in before the contract.
+- `Before the contract` is what each person already got. It is taken away from their amount, never below zero.
+- What the contract refuses is made plain: a formula it does not know, or one that changes by itself, becomes the number it gave. Hidden sheets, rows and columns show. Sheets that no payment depends on are left out, and so are programs, links to other files, pictures and comments.
+- If the file is still too large, only the cells that decide the payments are kept, with the words next to them.
+
 ## What the contract checks before accepting a file
 
 1. **The file is sound.** A plain `.xlsx`: no password, no macros, no link to another workbook, no two parts with the same name, no part that unpacks to more than it announces.

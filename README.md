@@ -25,13 +25,29 @@ Then open **http://localhost:4102**. The page creates its own test accounts and 
 3. 10,000 more arrive. The investors get nothing more, because the sheet works on the total since the start.
 4. Cheat. Ten tricks are ready, or change any cell yourself, or drop your own file.
 
+Then bring your own sheet: "Your own file", or [the section below](#from-your-old-spreadsheet).
+
 The same story in a terminal, with a link for every transaction and every amount checked: `npm run play`.
 
 ## Who it is for
 
 Producers of small films, labels, publishers and collectives who already write their split in Excel, LibreOffice or Google Sheets, and are too small for a collection agent.
 
-They keep their spreadsheet program, not their old file: a schedule needs one cell with the total received, and a table with names, amounts and addresses. Two templates are ready, [one for a film](templates/template-film.xlsx) and [one for a record](templates/template-label.xlsx). Everything else in the sheet is free. The film follows the order of payments of the [recoupment schedule](https://web.archive.org/web/20210225133511/https://www.nzfilm.co.nz/sites/default/files/2018-06/Template%20Recoupment%20Schedule.xlsx) published by the New Zealand Film Commission.
+A schedule needs one cell with the total received, and a table with names, amounts and addresses. No old file has them, so the page adds them to a copy of yours. Or start from a template, [one for a film](templates/template-film.xlsx) or [one for a record](templates/template-label.xlsx). Everything else in the sheet is free. The film follows the order of payments of the [recoupment schedule](https://web.archive.org/web/20210225133511/https://www.nzfilm.co.nz/sites/default/files/2018-06/Template%20Recoupment%20Schedule.xlsx) published by the New Zealand Film Commission.
+
+## From your old spreadsheet
+
+Open "Your own file" and drop the sheet you already share money with. Nothing is sent anywhere before you create the contract. No sheet at hand? The page has [one of a small label](templates/old-label.xlsx).
+
+1. **Click** the cell where you write the money that comes in, then the first name and the first amount.
+2. **Say how you use it.** Many sheets are typed over at each payment, and then costs can be paid back twice. The page shows it with your own numbers. It also asks what was already shared before the contract.
+3. **Compare.** What your sheet gives and what the contract gives, side by side, for three totals that you can change. Below, everything that differs from your file: formulas that became numbers, hidden sheets that now show, money that goes to nobody.
+4. **Ask for the addresses.** Each person gets an invitation, chooses a wallet on their phone, and sends an answer back. The page keeps your work in this browser while you wait.
+5. **Send each person their link.** On a phone it says "If 50,000 arrive, you get 6,375", lets them sign and collect, and gives them a statement in PDF: received, held, still owed, and the date of each payment.
+
+A test wallet, made in the browser, lets anybody try all this without installing anything.
+
+From a terminal, `npm run check -- FILE.xlsx` lists everything that is wrong with a file, with what to do. [The same command](skills/live-schedule/SKILL.md) also reads and prepares old sheets, and comes with a guide for AI agents such as Claude. Copy the folder `skills/live-schedule` where your agent looks for its skills, and ask: "Turn this table into a schedule".
 
 ## How it works
 
@@ -91,7 +107,7 @@ The test network is erased from time to time. `npm run deploy` puts everything b
 
 - The film, the record, the people and the amounts are invented.
 - The money of the demonstration, DEMOUSD, is our own test asset. It has no value, and a [small contract](contracts/faucet/src/lib.rs) gives it to anybody. Circle's test USDC works the same way.
-- In the demonstration you play all five people. Their keys are created in your browser and stay there. To sign with your own wallet, use "Your own file". The list of wallets was tested, a signature with a real wallet extension was not.
+- In the demonstration you play all five people. Their keys are created in your browser and stay there. To sign with your own wallet, use "Your own file". The list of wallets was tested, a signature with a real wallet extension was not. The screens for phones were tested in the engines of Chrome and Safari, not on a real phone.
 - The schedules of this repository were saved by LibreOffice. The engine also reads real workbooks saved by Microsoft Excel (834 of the 976 it was tried on) and by Google Sheets (7), but nobody has written a schedule with those two yet.
 
 ## Limits
@@ -104,6 +120,9 @@ The test network is erased from time to time. `npm run deploy` puts everything b
 - Signatures follow the calculations and the addresses. A name or a note can change without any signature, and the change is listed with the version.
 - Money that the sheet gives to nobody stays in the contract, and one person can give it to themselves: nobody else's calculation changes. So give every amount to somebody.
 - When a signed change becomes active, the other files that wait for signatures are dropped, and have to be proposed again.
+- An old sheet is prepared from what its owner says about it. The page compares the two for some totals, not for all of them. When a formula is replaced by the number it gave, the page says so: read these lines.
+- An invitation and its answer are plain links. Whoever can change one on the way can put another address in it. That is why the page shows the last four letters of each address, to check by voice.
+- Statements take their dates from a public server of the test network. A payment to a contract address (`C...`) has no date there.
 - One transaction limits the size of a sheet: about 900 filled cells or 220 formulas, and 40 people. [The measures](docs/COSTS.md).
 - 40 functions of Excel are known. [Any other one](docs/FORMAT.md#functions) is refused, never guessed.
 - Everything is public: names, amounts, and the file itself.

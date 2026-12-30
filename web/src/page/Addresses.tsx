@@ -1,6 +1,7 @@
 // Where each person wants their money. They answer an invitation, in their own time.
 
 import { useEffect, useState } from 'preact/hooks';
+import { standIns } from '../lib/compare';
 import {
   addressIn,
   invitationPath,
@@ -8,7 +9,6 @@ import {
   paidPeople,
   planOf,
   savedDraft,
-  standIns,
   type Draft,
 } from '../lib/draft';
 import type { Signer } from '../lib/network';

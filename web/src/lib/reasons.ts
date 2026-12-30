@@ -54,3 +54,22 @@ export function pencilNote({ reason, found, expected }: Refusal): string {
   if (reason === 'changes_by_itself' || reason === 'unknown_function') return `${found}?`;
   return 'no';
 }
+
+/** Why a formula became the number it gave. After the name of its cell. */
+export const FROZEN: Record<string, string> = {
+  changes_by_itself: 'changes by itself',
+  unknown_function: 'uses a function the contract does not know',
+  unsupported_formula: 'uses something the contract does not know',
+  linked_workbook: 'reads a sheet that is left out',
+  too_much_work: 'does not follow the money',
+  circular_formula: 'depends on itself',
+  value_forged: 'holds a result that its formula does not give',
+  number_out_of_range: 'holds a number that is too large',
+};
+
+/** What a new file leaves behind. */
+export const LOST = {
+  macros: 'The programs (macros) stay in your old file.',
+  links: 'The links to other workbooks stay in your old file.',
+  extras: 'Pictures, charts and comments stay in your old file.',
+};

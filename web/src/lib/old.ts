@@ -41,6 +41,7 @@ export interface Trace {
 
 export interface PlanLine extends Position {
   name: string;
+  /** Empty when it is not known yet: the contract refuses the file until it is there. */
   address: string;
   /** What this person already got elsewhere, when it is not what the sheet says. */
   paid?: string;
@@ -91,9 +92,6 @@ export interface Prepared {
   compact: boolean;
 }
 
-/** An address that exists for nobody. It stands for those that are not known yet. */
-export const NO_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-
 const TOO_LARGE = ['file_too_large', 'too_many_cells', 'too_much_work'];
 
 const clean = (text: string) => text.replace(/[\t\n\r]+/g, ' ').trim();
@@ -113,13 +111,25 @@ function write(plan: Plan): string {
   ].join('\n');
 }
 
+const DAY = 86_400_000;
+
+/** A date or a percentage, as the spreadsheet shows it. */
+function asShown({ kind, look, value }: OldCell, from1904: boolean): string | undefined {
+  if (kind !== 'number' || !look) return undefined;
+  if (look === 'percent') return `${Number((Number(value) * 100).toPrecision(12))}%`;
+  const start = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+  return new Date(start + Number(value) * DAY).toLocaleDateString('en-GB', { timeZone: 'UTC' });
+}
+
 export class OldReader extends Wasm {
   static async load(wasm: BufferSource): Promise<OldReader> {
     return new OldReader(await Wasm.open(wasm));
   }
 
   grid(file: Uint8Array): OldGrid | { refused: Refusal } {
-    return this.ask('old_grid', file)!;
+    const grid = this.ask<OldGrid | { refused: Refusal }>('old_grid', file)!;
+    if ('refused' in grid) return grid;
+    return { ...grid, cells: grid.cells.map((cell) => ({ ...cell, shown: asShown(cell, grid.from1904) })) };
   }
 
   trace(file: Uint8Array, at: Position): Trace {

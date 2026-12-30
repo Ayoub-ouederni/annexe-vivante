@@ -1,11 +1,11 @@
 // An old file on its way to become a schedule. It can take days: people send their addresses
 // one after the other. So a draft stays in this browser until the contract exists.
 
-import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { ONE } from './amounts';
+import { StrKey } from '@stellar/stellar-sdk';
 import { fromBase64, toBase64 } from './bytes';
 import type { Position } from './cells';
-import { NO_ADDRESS, type OldCell, type OldGrid, type OldReader, type Plan } from './old';
+import { plain } from './compare';
+import type { OldCell, OldGrid, Plan } from './old';
 
 /** What the owner does with the money cell when the next payment comes. */
 export type Habit = 'total' | 'replace' | 'new';
@@ -47,13 +47,6 @@ export function newDraft(fileName: string, file: Uint8Array): Draft {
 export const fileOf = (draft: Draft) => fromBase64(draft.file);
 export const paidPeople = ({ people }: Draft) => people.filter((person) => person.isPaid);
 
-/** `1,234.50` as the engine writes it: `1234.50`. Empty if it is not a number. */
-export function plain(text: string): string {
-  const typed = text.replace(/\s/g, '');
-  const number = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(typed) ? typed.replace(/,/g, '') : typed.replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(number) ? number : '';
-}
-
 export function planOf(draft: Draft, addresses?: string[]): Plan {
   return {
     title: draft.title,
@@ -64,7 +57,7 @@ export function planOf(draft: Draft, addresses?: string[]): Plan {
     lines: paidPeople(draft).map((person, i) => ({
       ...person.amount,
       name: person.name,
-      address: addresses?.[i] ?? (person.address || NO_ADDRESS),
+      address: addresses?.[i] ?? person.address,
       paid: plain(person.paid) || undefined,
     })),
   };
@@ -109,31 +102,6 @@ export function peopleFrom(grid: OldGrid, name: Position, amount: Position, foll
   }
   return people;
 }
-
-/** Whether two payments of the same amount give the same as one that is twice as large. */
-export function oneByOne(old: OldReader, draft: Draft, amount: string) {
-  const file = fileOf(draft);
-  const plan = { ...planOf(draft), before: undefined };
-  const twice = `${Number(amount) * 2}`;
-  // Typed one after the other, nothing else in the sheet changes in between.
-  const [once] = old.tryOut(file, { ...plan, fixes: [] }, [amount]);
-  const [whole] = old.tryOut(file, plan, [twice]);
-  const rows = once.map((value, i) => ({ separate: `${cents(value) * 2n}`, together: `${cents(whole[i])}` }));
-  const agree = rows.every(({ separate, together }) => distance(separate, together) <= 2n);
-  return { twice, rows, agree };
-}
-
-const distance = (a: string, b: string) => {
-  const gap = BigInt(a) - BigInt(b);
-  return gap < 0n ? -gap : gap;
-};
-
-/** In cents. What is not a number counts for nothing. */
-export const cents = (value: string) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? BigInt(Math.round(number * 100)) : 0n;
-};
-export const fromCents = (value: string | bigint) => (BigInt(value) * ONE) / 100n;
 
 // ---- Kept in this browser
 
@@ -222,12 +190,4 @@ export function addressIn(text: string): string | null {
   if (isAddress(typed)) return typed;
   const link = /#\/answer\/([\w-]+)/.exec(typed);
   return (link && readAnswer(link[1])?.address) || null;
-}
-
-const strangers: string[] = [];
-
-/** Valid addresses that belong to nobody, one per line: a file needs some to be read. */
-export function standIns(count: number): string[] {
-  while (strangers.length < count) strangers.push(Keypair.random().publicKey());
-  return strangers.slice(0, count);
 }

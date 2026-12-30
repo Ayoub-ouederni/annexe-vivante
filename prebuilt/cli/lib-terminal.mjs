@@ -94,6 +94,14 @@ var Rejected = class Rejected extends Error {
 		return new Rejected(details.split("\n")[0], code ? Number(code) : void 0);
 	}
 };
+/** The transaction is on the ledger, but it did nothing. */
+var Failed = class extends Rejected {
+	hash;
+	constructor(hash) {
+		super("Someone else did something at the same moment. Try again.");
+		this.hash = hash;
+	}
+};
 /** The network does not answer at all. */
 var Unreachable = class extends Error {
 	constructor() {
@@ -167,8 +175,20 @@ var Network = class {
 	/**
 	* Runs one call of a contract. `source` pays the fee. `others` sign their own part of the
 	* call when the contract asks for it.
+	*
+	* A transaction announces what it reads and writes. When two people act in the same five
+	* seconds, the second one meets a contract that has changed, and fails. It is then prepared again.
 	*/
 	async invoke(call, source, others = []) {
+		try {
+			return await this.invokeOnce(call, source, others);
+		} catch (error) {
+			if (!(error instanceof Failed)) throw error;
+			console.info(`Transaction ${error.hash} failed. Once more.`);
+			return this.invokeOnce(call, source, others);
+		}
+	}
+	async invokeOnce(call, source, others) {
 		let transaction = await this.build([call], source.address);
 		let simulation = await this.simulate(transaction);
 		const wanted = (simulation.result?.auth ?? []).map(signerOf);
@@ -270,7 +290,10 @@ var Network = class {
 					value: found.returnValue
 				};
 			}
-			if (found.status === Api.GetTransactionStatus.FAILED) throw new Rejected(`Transaction ${hash} failed.`);
+			if (found.status === Api.GetTransactionStatus.FAILED) {
+				this.seen = Math.max(this.seen, found.ledger);
+				throw new Failed(hash);
+			}
 			await wait(1);
 		}
 		throw new Unreachable();
@@ -469,15 +492,45 @@ function unwrap(method, value) {
 	const native = spec.funcResToNative(method, value);
 	return native instanceof Ok ? native.unwrap() : native;
 }
-// web/src/lib/engine.ts
-var Engine = class Engine {
+// web/src/lib/wasm.ts
+var Wasm = class {
 	exports;
 	constructor(exports) {
 		this.exports = exports;
 	}
-	static async load(wasm) {
+	static async open(wasm) {
 		const { instance } = await WebAssembly.instantiate(wasm, {});
-		return new Engine(instance.exports);
+		return instance.exports;
+	}
+	ask(name, ...values) {
+		const answer = this.call(name, ...values);
+		return answer && JSON.parse(new TextDecoder().decode(answer));
+	}
+	/** Copies the arguments into the engine, and the answer out of it. */
+	call(name, ...values) {
+		const { memory, reset, room } = this.exports;
+		reset();
+		const flat = [];
+		for (const value of values) {
+			if (typeof value === "number") {
+				flat.push(value);
+				continue;
+			}
+			const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+			const start = room(bytes.length);
+			new Uint8Array(memory.buffer, start, bytes.length).set(bytes);
+			flat.push(start, bytes.length);
+		}
+		const run = this.exports[name];
+		const answer = BigInt.asUintN(64, run(...flat));
+		if (answer === 0n) return null;
+		return new Uint8Array(memory.buffer, Number(answer >> 32n), Number(answer & 4294967295n)).slice();
+	}
+};
+// web/src/lib/engine.ts
+var Engine = class Engine extends Wasm {
+	static async load(wasm) {
+		return new Engine(await Wasm.open(wasm));
 	}
 	/**
 	* What the contract would read in a file, for the money it has received. If only this amount
@@ -524,30 +577,6 @@ var Engine = class Engine {
 			clean(edit.text)
 		].join("	"));
 		return this.call("edit", file, lines.join("\n"));
-	}
-	ask(name, ...values) {
-		const answer = this.call(name, ...values);
-		return answer && JSON.parse(new TextDecoder().decode(answer));
-	}
-	/** Copies the arguments into the engine, and the answer out of it. */
-	call(name, ...values) {
-		const { memory, reset, room } = this.exports;
-		reset();
-		const flat = [];
-		for (const value of values) {
-			if (typeof value === "number") {
-				flat.push(value);
-				continue;
-			}
-			const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-			const start = room(bytes.length);
-			new Uint8Array(memory.buffer, start, bytes.length).set(bytes);
-			flat.push(start, bytes.length);
-		}
-		const run = this.exports[name];
-		const answer = BigInt.asUintN(64, run(...flat));
-		if (answer === 0n) return null;
-		return new Uint8Array(memory.buffer, Number(answer >> 32n), Number(answer & 4294967295n)).slice();
 	}
 };
 // scripts/terminal.ts

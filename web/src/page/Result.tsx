@@ -1,12 +1,13 @@
 // The new file, next to what the old one gave, and everything that is not as it was.
 
 import { useMemo, useState } from 'preact/hooks';
-import { formatAmount, formatNumber, ONE, parseAmount } from '../lib/amounts';
+import { formatAmount, formatNumber, ONE } from '../lib/amounts';
 import { cellName, locate, type Position } from '../lib/cells';
-import { cellAt, cents, fromCents, paidPeople, plain, planOf, standIns, type Draft } from '../lib/draft';
+import { cents, compare, fromCents, isClose, plain, someTotals, standIns } from '../lib/compare';
+import { cellAt, paidPeople, planOf, type Draft } from '../lib/draft';
 import type { Reading, Refusal } from '../lib/engine';
 import type { OldGrid, OldReader, Prepared } from '../lib/old';
-import { reasonText } from '../lib/reasons';
+import { FROZEN, LOST, reasonText } from '../lib/reasons';
 import { Where } from './Adopt';
 import { Sheet, SheetTabs } from './Sheet';
 import { download, fileName, type World } from './world';
@@ -23,18 +24,6 @@ interface Props {
   onNext: () => void;
 }
 
-/** Three amounts that speak to the owner: near what the cell holds now, and much more. */
-function someTotals(value: string | undefined): string[] {
-  const now = Math.abs(Number(value)) || 10_000;
-  const scale = 10 ** Math.floor(Math.log10(now));
-  const round = Math.max(1, Math.round(now / scale) * scale);
-  return [round, round * 3, round * 10].map((total) => formatNumber(`${total}`));
-}
-
-const unitsOf = (text: string) => (plain(text) ? (parseAmount(plain(text)) ?? 0n) : null);
-/** The sheet and the contract round in their own way: a gap under a cent is no gap. */
-const isClose = (a: bigint, b: bigint) => (a > b ? a - b : b - a) <= ONE / 100n;
-
 export function Result({ world, old, reading, file, draft, change, onBack, onNext }: Props) {
   const { engine } = world;
   const people = paidPeople(draft);
@@ -47,18 +36,9 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
   const [shown, setShown] = useState(0);
   const [selected, setSelected] = useState<Position | null>(null);
 
-  const before = useMemo(
-    () =>
-      old.tryOut(
-        file,
-        plan,
-        totals.map((total) => plain(total) || '0'),
-      ),
-    [plan, totals],
-  );
-  const after = useMemo(
-    () => totals.map((total) => (made.file ? engine.dues(made.file, unitsOf(total) ?? 0n) : null)),
-    [made, totals],
+  const { before, after, left, agrees } = useMemo(
+    () => compare(old, engine, file, plan, made.file, totals),
+    [plan, made, totals],
   );
   const problems =
     made.report.problems.length > 0 ? made.report.problems : made.refused ? [made.refused] : [];
@@ -72,18 +52,6 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
     );
     return { ...read, grid: { ...read.grid, cells } };
   }, [engine, made]);
-  const agrees = totals.every((_, i) =>
-    people.every((_, line) => {
-      const share = after[i]?.[line]?.due;
-      return share !== undefined && isClose(share, fromCents(cents(before[i]?.[line] ?? '')));
-    }),
-  );
-
-  // What the sheet takes away without giving it to anybody, such as the fee of a distributor.
-  const left = totals.map((total, i) => {
-    const shares = after[i]?.reduce((sum, { due }) => sum + due, 0n) ?? 0n;
-    return (unitsOf(total) ?? 0n) - shares;
-  });
   const unshared = left.findIndex((rest) => rest >= ONE);
 
   return (
@@ -126,9 +94,9 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
                   <tr key={line}>
                     <th scope="row">{person.name}</th>
                     {totals.map((_, i) => {
-                      const share = after[i]?.[line]?.due;
+                      const share = after[i][line];
                       const sheet = before[i]?.[line] ?? '';
-                      const same = share !== undefined && isClose(share, fromCents(cents(sheet)));
+                      const same = share !== undefined && isClose(share, sheet);
                       return [
                         <td key={`${i}b`}>
                           {Number.isFinite(Number(sheet)) ? formatAmount(fromCents(cents(sheet))) : sheet}
@@ -226,7 +194,7 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
               class="link"
               onClick={() =>
                 download(
-                  old.prepare(engine, file, planOf(draft)).file!,
+                  old.prepare(engine, file, { ...planOf(draft), compact: made.compact }).file!,
                   `${fileName(draft.title)}-schedule.xlsx`,
                 )
               }
@@ -264,21 +232,6 @@ function Problems({ problems, reading }: { problems: Refusal[]; reading: Reading
   );
 }
 
-const WHY: Record<string, string> = {
-  changes_by_itself: 'changes by itself',
-  unknown_function: 'uses a function the contract does not know',
-  unsupported_formula: 'uses something the contract does not know',
-  linked_workbook: 'reads a sheet that is left out',
-  too_much_work: 'does not follow the money',
-  circular_formula: 'depends on itself',
-  value_forged: 'holds a result that its formula does not give',
-  number_out_of_range: 'holds a number that is too large',
-};
-const LOST = {
-  macros: 'The programs (macros) stay in your old file.',
-  links: 'The links to other workbooks stay in your old file.',
-  extras: 'Pictures, charts and comments stay in your old file.',
-};
 const HIDDEN = { sheet: 'sheet', row: 'row', column: 'column', merged: 'cell' };
 
 function Changes({ draft, reading, made }: { draft: Draft; reading: Reading; made: Prepared }) {
@@ -311,7 +264,7 @@ function Changes({ draft, reading, made }: { draft: Draft; reading: Reading; mad
       {said.slice(0, 8).map((one) => (
         <li key={one.sheet + one.cell} class={one.used ? 'strong' : ''}>
           <b>{one.cell}</b>
-          {on(one.sheet)} {WHY[one.reason] ?? 'cannot be calculated'}. It stays at{' '}
+          {on(one.sheet)} {FROZEN[one.reason] ?? 'cannot be calculated'}. It stays at{' '}
           {valueOf(one.sheet, one.cell, one.value) || 'nothing'}
           {one.used ? ', and payments are made from it.' : '. No payment depends on it.'}
         </li>

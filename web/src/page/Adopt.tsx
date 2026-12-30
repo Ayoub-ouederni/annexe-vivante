@@ -4,16 +4,13 @@
 import { useMemo, useState } from 'preact/hooks';
 import { formatAmount, formatNumber } from '../lib/amounts';
 import { cellName, type Position } from '../lib/cells';
+import { cents, fromCents, oneByOne, plain } from '../lib/compare';
 import {
   cellAt,
-  cents,
   fileOf,
   forgetDraft,
-  fromCents,
-  oneByOne,
   paidPeople,
   peopleFrom,
-  plain,
   planOf,
   saveDraft,
   type Draft,
@@ -117,7 +114,7 @@ export function Adopt(props: Props) {
     return undefined;
   };
 
-  const reading = useMemo(() => toReading(grid), [grid]);
+  const reading: Reading = useMemo(() => ({ grid }), [grid]);
   const questions = { old, grid, file, draft, change, clicked, trace, firstName, pickMoney, move };
   if (step === 'result') {
     return (
@@ -176,23 +173,6 @@ export const Where = ({ step }: { step: AdoptStep }) => (
     Step {STEPS.indexOf(step) + 1} of {STEPS.length}
   </p>
 );
-
-const DAY = 86_400_000;
-
-/** Dates and percentages as in the old file: people look for what they know. */
-function toReading(grid: OldGrid): Reading {
-  const start = grid.from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
-  const cells = grid.cells.map((cell) => {
-    if (cell.kind !== 'number' || !cell.look) return cell;
-    const number = Number(cell.value);
-    const shown =
-      cell.look === 'percent'
-        ? `${Number((number * 100).toPrecision(12))}%`
-        : new Date(start + number * DAY).toLocaleDateString('en-GB', { timeZone: 'UTC' });
-    return { ...cell, shown };
-  });
-  return { grid: { sheets: grid.sheets, cells } };
-}
 
 interface Question {
   old: OldReader;
@@ -337,7 +317,7 @@ function HabitQuestion({ old, grid, draft, change, move }: Question) {
   const income = draft.income!;
   const amount = Math.abs(Number(cellAt(grid, income)?.value)) || 10_000;
   const test = useMemo(
-    () => (draft.habit === 'replace' ? oneByOne(old, draft, `${amount}`) : null),
+    () => (draft.habit === 'replace' ? oneByOne(old, fileOf(draft), planOf(draft), `${amount}`) : null),
     [old, draft.habit, draft.fixes, draft.people, amount],
   );
   const people = paidPeople(draft);

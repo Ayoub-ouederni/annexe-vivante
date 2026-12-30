@@ -15,6 +15,7 @@ The page in prebuilt/page contains:
 - @stellar/stellar-sdk, Apache License 2.0
 - @creit.tech/stellar-wallets-kit, MIT License
 - Preact, MIT License
+- pdf-lib, MIT License
 
 The film template follows the order of payments of the recoupment schedule published by
 the New Zealand Film Commission. No file of theirs is included.

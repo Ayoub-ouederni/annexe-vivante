@@ -2,19 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, test } from 'vitest';
 import { formatAmount, ONE } from './amounts';
+import { compare, oneByOne, plain, standIns } from './compare';
 import {
   addressIn,
   answerPath,
   invitationPath,
   newDraft,
-  oneByOne,
   paidPeople,
   peopleFrom,
-  plain,
   planOf,
   readAnswer,
   readInvitation,
-  standIns,
   type Draft,
 } from './draft';
 import { Engine } from './engine';
@@ -58,7 +56,7 @@ describe('the clicks', () => {
   });
 
   test('show what a sheet that shares payments one by one gets wrong', () => {
-    const { agree, rows } = oneByOne(old, clicked(), '12000');
+    const { agree, rows } = oneByOne(old, file, planOf(clicked()), '12000');
     expect(agree).toBe(false);
     // The recording costs would be paid back twice, on the account of the musicians.
     expect(rows[0]).toEqual({ separate: '364000', together: '539000' });
@@ -74,6 +72,20 @@ describe('the new file', () => {
 
   test('gives what the old one gave', () => {
     expect(dues(clicked(), 12_000n)).toEqual(['1,820', '780', '7,600']);
+  });
+
+  test('says what the sheet gives to nobody', () => {
+    const plan = planOf(clicked(), standIns(3));
+    const { file: made } = old.prepare(engine, file, plan);
+    const { agrees, left } = compare(old, engine, file, plan, made, ['10,000', '200']);
+    expect(agrees).toBe(true);
+    expect(left.map(formatAmount)).toEqual(['1,500', '30']);
+  });
+
+  test('waits for the addresses', () => {
+    const made = old.prepare(engine, file, planOf(clicked()));
+    expect(made.refused).toMatchObject({ reason: 'bad_address', cell: 'C7' });
+    expect(old.problems(engine, made.file!).filter(({ reason }) => reason === 'bad_address')).toHaveLength(3);
   });
 
   test('takes over from what was already shared', () => {

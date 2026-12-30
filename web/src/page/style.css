@@ -366,6 +366,8 @@ small {
   height: 26px;
   padding-right: 4px;
   background: inherit;
+  overflow: hidden;
+  vertical-align: top;
 }
 .grid td.figure {
   text-align: right;

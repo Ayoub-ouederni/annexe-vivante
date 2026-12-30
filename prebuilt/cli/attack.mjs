@@ -86,7 +86,7 @@ async function commit(engine, cheat, live, load) {
 }
 // web/src/lib/reasons.ts
 var REASONS = {
-	not_a_workbook: "This is not an .xlsx file.",
+	not_a_workbook: "This is not an .xlsx file. Open it in your spreadsheet and save it as .xlsx.",
 	password_protected: "The file is protected by a password: nobody could read what they sign.",
 	archive_damaged: "The file contradicts itself: two programs could read two different things.",
 	duplicate_part: "The file holds two parts with the same name. One program would open the first sheet, another one the second.",
