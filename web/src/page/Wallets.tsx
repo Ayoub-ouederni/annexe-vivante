@@ -2,10 +2,19 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Signer } from '../lib/network';
+import { makePocket, savedPocket } from '../lib/pocket';
+import type { World } from './world';
 
 type Wallet = Awaited<ReturnType<typeof import('./wallet').listWallets>>[number];
 
-export function Wallets({ onAnswer }: { onAnswer: (signer: Signer | null) => void }) {
+interface Props {
+  world: World | null;
+  onAnswer: (signer: Signer | null) => void;
+}
+
+const POCKET = 'pocket';
+
+export function Wallets({ world, onAnswer }: Props) {
   const box = useRef<HTMLDialogElement>(null);
   const [wallets, setWallets] = useState<Wallet[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -27,6 +36,18 @@ export function Wallets({ onAnswer }: { onAnswer: (signer: Signer | null) => voi
     } catch (error) {
       console.warn(error);
       setProblem((error as Error)?.message || `${name} did not answer.`);
+      setBusy(null);
+    }
+  };
+
+  const openPocket = async () => {
+    setBusy(POCKET);
+    setProblem(null);
+    try {
+      onAnswer(await makePocket(world!.network, world!.deployment));
+    } catch (error) {
+      console.warn(error);
+      setProblem('The test network did not open the account. Try again in a moment.');
       setBusy(null);
     }
   };
@@ -59,7 +80,20 @@ export function Wallets({ onAnswer }: { onAnswer: (signer: Signer | null) => voi
             )}
           </li>
         ))}
+        {world && (
+          <li>
+            <button disabled={busy !== null} onClick={openPocket}>
+              A test wallet, in this browser
+              <span>
+                {busy === POCKET ? 'Opening an account' : savedPocket() ? 'Yours' : 'Nothing to install'}
+              </span>
+            </button>
+          </li>
+        )}
       </ul>
+      <p class="hint">
+        The test wallet is for a try. Its key stays in this browser, and its money is worth nothing.
+      </p>
       <button class="link" onClick={() => box.current!.close()}>
         Close
       </button>

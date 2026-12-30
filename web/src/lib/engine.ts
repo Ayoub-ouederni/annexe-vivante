@@ -23,6 +23,8 @@ export interface Cell {
   kind: 'number' | 'text' | 'bool' | 'error' | 'empty';
   value: string;
   formula?: string;
+  /** As the file shows it, for a date or a percentage of an old file. */
+  shown?: string;
 }
 
 export interface Grid {

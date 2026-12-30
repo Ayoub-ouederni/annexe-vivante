@@ -26,6 +26,8 @@ interface Props {
   /** What the contract writes in the margin, next to the line of a payee. */
   margin?: (line: number) => ComponentChildren;
   marginTitle?: string;
+  /** A class for some cells, such as those chosen by the visitor. */
+  markOf?: (at: Position) => string | undefined;
 }
 
 type Kind = 'title' | 'section' | 'head' | 'total' | 'due' | 'typed' | 'formula' | 'address' | 'text';
@@ -44,6 +46,7 @@ const same = (a: Position | null, b: Position) =>
 /** The value, as it is shown. */
 function written(cell: Cell, kind: Kind | undefined): string {
   if (kind === 'address') return `${cell.value.slice(0, 5)}…${cell.value.slice(-5)}`;
+  if (cell.shown) return cell.shown;
   return cell.kind === 'number' ? formatNumber(cell.value) : cell.value;
 }
 
@@ -164,8 +167,23 @@ const Tick = () => (
   </svg>
 );
 
+/** One tab for each sheet of the file, when there are several. */
+export function SheetTabs(props: { sheets: string[]; shown: number; onShow: (sheet: number) => void }) {
+  const { sheets, shown, onShow } = props;
+  if (sheets.length < 2) return null;
+  return (
+    <div class="tabs sheets" role="tablist" aria-label="Sheets of the file">
+      {sheets.map((name, sheet) => (
+        <button key={sheet} role="tab" aria-selected={sheet === shown} onClick={() => onShow(sheet)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Sheet(props: Props) {
-  const { reading, selected, onSelect, changes = [], refusal, margin, marginTitle } = props;
+  const { reading, selected, onSelect, changes = [], refusal, margin, marginTitle, markOf } = props;
   const grid = reading.grid as Grid;
   const sheet = selected?.sheet ?? 0;
   const all = useMemo(() => classify(reading, sheet), [reading, sheet]);
@@ -288,6 +306,7 @@ export function Sheet(props: Props) {
                     change && 'changed',
                     lit && 'fresh',
                     wrong && 'wrong',
+                    markOf?.(place),
                   ];
                   return (
                     <td

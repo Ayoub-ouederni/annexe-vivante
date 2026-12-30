@@ -15,14 +15,15 @@ import { Explain } from './Explain';
 import { barKey, FormulaBar } from './FormulaBar';
 import { describe, useHistory } from './history';
 import { Ledger } from './Ledger';
+import { Links } from './Links';
 import { listNames, shortName } from './people';
 import { Connecting, Rail } from './Rail';
-import { Sheet } from './Sheet';
+import { Sheet, SheetTabs } from './Sheet';
 import { Signatures } from './Signatures';
 import type { Cut } from './Strip';
 import { Unreadable } from './Unreadable';
 import { forecast, type Forecast } from './verdict';
-import { download, loadFile, type World } from './world';
+import { download, fileName, loadFile, type World } from './world';
 
 /** For whom the visitor can sign. */
 export interface Hands {
@@ -269,7 +270,7 @@ function OpenDesk(props: Opened) {
       setFront('main');
       setProblem(null);
     },
-    download: () => download(original, `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.xlsx`),
+    download: () => download(original, `${fileName(title)}.xlsx`),
   };
 
   async function share(amount: bigint) {
@@ -373,6 +374,11 @@ function OpenDesk(props: Opened) {
           ) : (
             <Unreadable refusal={reading.refused!} />
           )}
+          <SheetTabs
+            sheets={reading.grid?.sheets ?? []}
+            shown={selected?.sheet ?? 0}
+            onShow={(sheet) => setSelected({ sheet, row: 1, column: 1 })}
+          />
           <footer>
             <div class="tabs" role="tablist">
               {tabs.map((tab) => (
@@ -429,6 +435,17 @@ function OpenDesk(props: Opened) {
           total={total}
         />
       </div>
+      {!story && schedule && known && (
+        <Links
+          schedule={schedule.address}
+          payees={reading.schedule?.payees ?? mainReading.schedule?.payees ?? []}
+          missing={
+            waitingShown?.proposal.review.must_sign.filter(
+              (address) => !waitingShown.proposal.signed.includes(address),
+            ) ?? []
+          }
+        />
+      )}
       {mainReading.schedule && (
         <Explain
           engine={engine}

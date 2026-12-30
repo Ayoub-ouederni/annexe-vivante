@@ -4,6 +4,8 @@ import { About } from './About';
 import { Create } from './Create';
 import { Film } from './Film';
 import { Headline } from './Headline';
+import { Answered, Join } from './Invitation';
+import { Person } from './Person';
 import { Shared } from './Shared';
 import { Wallets } from './Wallets';
 import { loadWorld, shortAddress, type World } from './world';
@@ -16,15 +18,29 @@ const HEADLINES = {
   },
   create: {
     title: 'Bring your own spreadsheet',
-    about: 'Keep Excel, LibreOffice or Google Sheets. The contract reads the .xlsx file as it is.',
+    about:
+      'The one you already share money with, from Excel, Google Sheets or LibreOffice. Point at the money and at the names. The page prepares the rest.',
   },
 };
 
-type Route = { page: 'film' } | { page: 'create' } | { page: 'shared'; address: string };
+type Route =
+  | { page: 'film' }
+  | { page: 'create' }
+  | { page: 'shared'; address: string }
+  | { page: 'person'; address: string; person: string }
+  | { page: 'join'; text: string }
+  | { page: 'answer'; text: string };
+
+/** For people who were sent a link: nothing else on the page. */
+const ALONE = ['person', 'join', 'answer'];
 
 function readRoute(): Route {
   const path = location.hash.replace(/^#\/?/, '');
   if (/^C[A-Z2-7]{55}$/.test(path)) return { page: 'shared', address: path };
+  const person = /^(C[A-Z2-7]{55})\/([GC][A-Z2-7]{55})$/.exec(path);
+  if (person) return { page: 'person', address: person[1], person: person[2] };
+  const letter = /^(join|answer)\/([\w-]+)$/.exec(path);
+  if (letter) return { page: letter[1] as 'join' | 'answer', text: letter[2] };
   return path === 'new' ? { page: 'create' } : { page: 'film' };
 }
 
@@ -58,41 +74,53 @@ export function App() {
       setAsking({ answer });
     });
 
+  const isAlone = ALONE.includes(route.page);
   return (
     <>
-      <header class="top">
+      <header class={`top ${isAlone ? 'alone' : ''}`}>
         <a class="brand" href="#/">
           <img src="./icon.svg" alt="" width="28" height="28" />
           Live Schedule
         </a>
-        <nav>
-          <a href="#/" aria-current={route.page === 'film' ? 'page' : undefined}>
-            The film
-          </a>
-          <a href="#/new" aria-current={route.page === 'create' ? 'page' : undefined}>
-            Your own file
-          </a>
-        </nav>
+        {!isAlone && (
+          <nav>
+            <a href="#/" aria-current={route.page === 'film' ? 'page' : undefined}>
+              The film
+            </a>
+            <a href="#/new" aria-current={route.page === 'create' ? 'page' : undefined}>
+              Your own file
+            </a>
+          </nav>
+        )}
         {wallet ? (
           <button onClick={() => setWallet(null)} title="Disconnect">
             {shortAddress(wallet.address)}
           </button>
         ) : (
-          <button onClick={connect}>Connect a wallet</button>
+          !isAlone && <button onClick={connect}>Connect a wallet</button>
         )}
       </header>
       <main>
-        {route.page !== 'shared' && <Headline {...HEADLINES[route.page]} />}
+        {(route.page === 'film' || route.page === 'create') && <Headline {...HEADLINES[route.page]} />}
         {broken && <p class="problem">This page could not load its files. Is `npm start` still running?</p>}
-        {!world && !broken && <div class="desk loading" />}
+        {!world && !broken && !isAlone && <div class="desk loading" />}
+        {route.page === 'join' && <Join key={route.text} text={route.text} onWallet={connect} />}
+        {route.page === 'answer' && <Answered key={route.text} text={route.text} />}
+        {world && route.page === 'person' && (
+          <Person
+            key={route.address + route.person}
+            {...{ world, wallet, address: route.address, person: route.person }}
+            onWallet={connect}
+          />
+        )}
         {world && route.page === 'film' && <Film world={world} />}
         {world && route.page === 'create' && <Create world={world} wallet={wallet} onWallet={connect} />}
         {world && route.page === 'shared' && (
           <Shared key={route.address} world={world} address={route.address} wallet={wallet} />
         )}
       </main>
-      <About />
-      {asking && <Wallets onAnswer={asking.answer} />}
+      {!isAlone && <About />}
+      {asking && <Wallets world={world} onAnswer={asking.answer} />}
     </>
   );
 }
