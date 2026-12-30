@@ -202,7 +202,7 @@ export function Person({ world, address, person, wallet, onWallet }: Props) {
           onInput={(event) => setTyped(event.currentTarget.value)}
         />
       </label>
-      <p class="hint">Amounts are what comes in altogether since the beginning, not one payment.</p>
+      <p class="hint">Amounts are what the contract receives altogether, not one payment.</p>
 
       <div class="news" role="status">
         {busy && <p class="working">{busy}</p>}
@@ -238,7 +238,7 @@ export function Person({ world, address, person, wallet, onWallet }: Props) {
         <div class="act">
           <h2>So far</h2>
           <dl>
-            <dt>Received by the project</dt>
+            <dt>Received by the contract</dt>
             <dd>{formatAmount(status.received)}</dd>
             <dt>Paid to you</dt>
             <dd>{formatAmount(paid)}</dd>

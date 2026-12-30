@@ -57,6 +57,13 @@ export class Rejected extends Error {
   }
 }
 
+/** The transaction is on the ledger, but it did nothing. */
+class Failed extends Rejected {
+  constructor(readonly hash: string) {
+    super('Someone else did something at the same moment. Try again.');
+  }
+}
+
 /** The network does not answer at all. */
 export class Unreachable extends Error {
   constructor() {
@@ -146,8 +153,21 @@ export class Network {
   /**
    * Runs one call of a contract. `source` pays the fee. `others` sign their own part of the
    * call when the contract asks for it.
+   *
+   * A transaction announces what it reads and writes. When two people act in the same five
+   * seconds, the second one meets a contract that has changed, and fails. It is then prepared again.
    */
   async invoke(call: xdr.Operation, source: Signer, others: Signer[] = []): Promise<Receipt> {
+    try {
+      return await this.invokeOnce(call, source, others);
+    } catch (error) {
+      if (!(error instanceof Failed)) throw error;
+      console.info(`Transaction ${error.hash} failed. Once more.`);
+      return this.invokeOnce(call, source, others);
+    }
+  }
+
+  private async invokeOnce(call: xdr.Operation, source: Signer, others: Signer[]): Promise<Receipt> {
     let transaction = await this.build([call], source.address);
     let simulation = await this.simulate(transaction);
     const wanted = (simulation.result?.auth ?? []).map(signerOf);
@@ -261,7 +281,8 @@ export class Network {
         return { hash, value: found.returnValue };
       }
       if (found.status === rpc.Api.GetTransactionStatus.FAILED) {
-        throw new Rejected(`Transaction ${hash} failed.`);
+        this.seen = Math.max(this.seen, found.ledger);
+        throw new Failed(hash);
       }
       await wait(1);
     }

@@ -200,8 +200,12 @@ function OpenDesk(props: Opened) {
   }
 
   const actions = {
-    sign: ({ hash, proposal }: Waiting, people: Signer[]) =>
+    sign: ({ hash, proposal }: Waiting, asked: Signer[]) =>
       run('Signing', async () => {
+        // Someone may have signed on their phone since this page was last up to date.
+        const { signed: already } = await schedule!.proposal(hash);
+        const people = asked.filter(({ address }) => !already.includes(address));
+        if (people.length === 0) return;
         const who = listNames(people.map(({ address }) => shortName(nameOf(address))));
         for (let at = 0; at < people.length; at += SIGNERS_AT_ONCE) {
           const group = people.slice(at, at + SIGNERS_AT_ONCE);

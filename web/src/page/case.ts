@@ -66,8 +66,13 @@ export function useCase(schedule: Schedule | null) {
     setKnown(null);
     setTrouble(null);
     void refresh();
-    const timer = setInterval(() => document.visibilityState === 'visible' && void refresh(), EVERY);
-    return () => clearInterval(timer);
+    const update = () => document.visibilityState === 'visible' && void refresh();
+    const timer = setInterval(update, EVERY);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
   }, [refresh]);
 
   return { known, trouble, refresh };

@@ -100,17 +100,19 @@ export function Addresses({ world, old, file, draft, change, onWallet, onBack, o
               ? 'Send each person their invitation'
               : `${missing.length} ${missing.length === 1 ? 'answer is' : 'answers are'} missing`}
         </h2>
-        <p>
-          By message or by email. They open it on their phone, choose where to receive the money, and send you
-          their answer. Nobody needs your file for that.
-        </p>
+        {missing.length > 0 && (
+          <p>
+            By message or by email. They open it on their phone, choose where to receive the money, and send
+            you their answer. Nobody needs your file for that.
+          </p>
+        )}
         {missing.length < people.length && (
           <p>
             Before you go on, check the last four letters of each address with the person, by voice if you
             can.
           </p>
         )}
-        {isOnlyHere && (
+        {isOnlyHere && missing.length > 0 && (
           <p class="hint">This page runs on your computer, so these links only open here for now.</p>
         )}
         <div class="actions">

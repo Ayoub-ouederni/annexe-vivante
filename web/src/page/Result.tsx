@@ -62,13 +62,29 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
   );
   const problems =
     made.report.problems.length > 0 ? made.report.problems : made.refused ? [made.refused] : [];
-  const newReading = useMemo(() => made.file && engine.read(made.file), [engine, made]);
+  const newReading = useMemo(() => {
+    const read = made.file && engine.read(made.file);
+    if (!read?.grid) return;
+    // Nobody was asked yet: an address that belongs to nobody must not look like one of theirs.
+    const borrowed = standIns(people.length);
+    const cells = read.grid.cells.map((cell) =>
+      borrowed.includes(cell.value) ? { ...cell, value: 'Asked in the next step' } : cell,
+    );
+    return { ...read, grid: { ...read.grid, cells } };
+  }, [engine, made]);
   const agrees = totals.every((_, i) =>
     people.every((_, line) => {
       const share = after[i]?.[line]?.due;
       return share !== undefined && isClose(share, fromCents(cents(before[i]?.[line] ?? '')));
     }),
   );
+
+  // What the sheet takes away without giving it to anybody, such as the fee of a distributor.
+  const left = totals.map((total, i) => {
+    const shares = after[i]?.reduce((sum, { due }) => sum + due, 0n) ?? 0n;
+    return (unitsOf(total) ?? 0n) - shares;
+  });
+  const unshared = left.findIndex((rest) => rest >= ONE);
 
   return (
     <section class="desk create adopt">
@@ -125,6 +141,17 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
                   })}
                 </tr>
               ))}
+              {unshared >= 0 && (
+                <tr class="nobody">
+                  <th scope="row">Nobody</th>
+                  {left.map((rest, i) => [
+                    <td key={`${i}b`} />,
+                    <td key={`${i}a`} class="new less">
+                      {formatAmount(rest)}
+                    </td>,
+                  ])}
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -163,6 +190,16 @@ export function Result({ world, old, reading, file, draft, change, onBack, onNex
                 onInput={(event) => change({ title: event.currentTarget.value })}
               />
             </label>
+            {unshared >= 0 && (
+              <div class="unshared">
+                <h3>{formatAmount(left[unshared])} would go to nobody</h3>
+                <p>
+                  Of {totals[unshared]}, your sheet takes this away without saying who gets it. A fee for
+                  someone? It would stay in the contract. To pay them too, give them a line in your
+                  spreadsheet and take the file again.
+                </p>
+              </div>
+            )}
             <h3>What changes in your file</h3>
             <Changes {...{ draft, reading, made }} />
             <label class="confirm">

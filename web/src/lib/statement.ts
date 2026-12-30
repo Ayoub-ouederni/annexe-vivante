@@ -58,12 +58,18 @@ export async function writeStatement(one: Statement): Promise<Uint8Array> {
     { x = EDGE, size = 11, font = normal, color = INK, right }: Look = {},
   ) => {
     if (canWrite(font, text)) {
-      const at = right === undefined ? x : right - font.widthOfTextAtSize(text, size);
-      page.drawText(text, { x: at, y, size, font, color });
+      const wide = font.widthOfTextAtSize(text, size);
+      const at = right === undefined ? x : right - wide;
+      // A long name gets smaller letters rather than none.
+      const fits = Math.min(1, (WIDTH - EDGE - x) / wide);
+      page.drawText(text, { x: at, y, size: size * fits, font, color });
       return;
     }
     // The fonts of every PDF reader only know western letters. The browser knows the others.
     const picture = await draw(pdf, text, size, font === bold);
+    const fits = Math.min(1, (WIDTH - EDGE - x) / picture.width);
+    picture.width *= fits;
+    picture.height *= fits;
     const at = right === undefined ? x : right - picture.width;
     page.drawImage(picture.image, {
       x: at,
@@ -86,7 +92,7 @@ export async function writeStatement(one: Statement): Promise<Uint8Array> {
 
   y -= 34;
   const facts: [string, bigint, boolean][] = [
-    ['Received by the project since the beginning', one.income, false],
+    ['Received by the contract since it began', one.income, false],
     ['Your share of it', one.due, false],
     ['Already paid to you', one.paid, false],
     ['Kept for you until you collect it', one.held, false],

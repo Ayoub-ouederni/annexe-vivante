@@ -360,6 +360,7 @@ function Running(props: Props & { known: Case }) {
   const called = (payees: Payee[]) => listNames(payees.map(({ address }) => shortName(nameOf(address))));
   const got = (payee: Payee) => payee.paid + payee.held;
   const ahead = status.problem === null ? status.payees.filter((payee) => got(payee) > payee.due) : [];
+  const isOwed = status.payees.some((payee) => got(payee) < payee.due);
   const round = status.received === 0n ? 0 : status.received === 18_400n * ONE ? 1 : 2;
   const [typed, setTyped] = useState<string | null>(null);
   const amount = typed ?? (round === 0 ? '18,400' : '10,000');
@@ -439,10 +440,16 @@ function Running(props: Props & { known: Case }) {
         ) : (
           <p class="hint">Connect a wallet to pay into it, or send money to its address from anywhere.</p>
         )}
-        {status.available > 0n && hands.anyone && (
+        {status.available > 0n && isOwed && hands.anyone && (
           <div class="actions">
             <button onClick={actions.share}>Share the {formatAmount(status.available)} waiting</button>
           </div>
+        )}
+        {status.available >= ONE && !isOwed && status.problem === null && (
+          <p class="hint">
+            {formatAmount(status.available)} stay in the contract: the sheet gives them to nobody. A new
+            version can.
+          </p>
         )}
       </section>
       {held.length > 0 && (
