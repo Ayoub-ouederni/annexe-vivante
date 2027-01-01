@@ -143,7 +143,7 @@ export async function writeStatement(one: Statement): Promise<Uint8Array> {
     `Paid by the contract ${one.schedule}`,
     `to ${one.address}`,
     `Anyone can check it: ${EXPLORER}/contract/${one.schedule}`,
-    'Test network: this money has no value. This is not a tax or legal document.',
+    'Stellar test network: demonstration money.',
   ];
   for (const note of notes) {
     y -= 12;

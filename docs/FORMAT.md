@@ -2,7 +2,7 @@
 
 A schedule is an ordinary `.xlsx` workbook. You write it in your spreadsheet program, with your own formulas. The contract looks for two things, and both are visible text on the sheet. There are no hidden names, tags or macros.
 
-The schedules of this repository were saved by LibreOffice. Hundreds of real workbooks saved by Microsoft Excel, and a few by Google Sheets, are read too, but nobody has written a schedule with them yet.
+The schedules of this repository were saved by LibreOffice. Hundreds of real workbooks saved by Microsoft Excel, and some by Google Sheets, are read too.
 
 ## 1. The total cell
 

@@ -22,9 +22,7 @@ export function Links({ schedule, payees, missing }: Props) {
           On their phone, it says in plain words what they get, lets them sign, and gives them their
           statement.
         </p>
-        {isOnlyHere && (
-          <p class="hint">This page runs on your computer, so these links only open here for now.</p>
-        )}
+        {isOnlyHere && <p class="hint">Host this page online to open these links on any phone.</p>}
       </div>
       <ul>
         {people.map(({ name, address }) => (

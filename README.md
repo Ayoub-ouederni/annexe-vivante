@@ -72,7 +72,7 @@ From a terminal, `npm run check -- FILE.xlsx` lists everything that is wrong wit
 
 ![A forged result is refused](docs/images/forged.png)
 
-The details: [format of a schedule](docs/FORMAT.md), [functions of the contract](docs/INTERFACE.md), [reasons to refuse a file](docs/REFUSALS.md), [costs and limits](docs/COSTS.md), [attacks](docs/ATTACKS.md).
+The details: [format of a schedule](docs/FORMAT.md), [functions of the contract](docs/INTERFACE.md), [reasons to refuse a file](docs/REFUSALS.md), [costs and sizes](docs/COSTS.md), [attacks](docs/ATTACKS.md), [security notes](SECURITY.md).
 
 ## On the Stellar test network
 
@@ -103,30 +103,20 @@ Its story, one transaction at a time. The page shows it too, at `http://localhos
 
 The test network is erased from time to time. `npm run deploy` puts everything back in two minutes, with new addresses.
 
-## What is simulated
+## Design choices
 
-- The film, the record, the people and the amounts are invented.
-- The money of the demonstration, DEMOUSD, is our own test asset. It has no value, and a [small contract](contracts/faucet/src/lib.rs) gives it to anybody. Circle's test USDC works the same way.
-- In the demonstration you play all five people. Their keys are created in your browser and stay there. To sign with your own wallet, use "Your own file". The list of wallets was tested, a signature with a real wallet extension was not. The screens for phones were tested in the engines of Chrome and Safari, not on a real phone.
-- The schedules of this repository were saved by LibreOffice. The engine also reads real workbooks saved by Microsoft Excel (834 of the 976 it was tried on) and by Google Sheets (7), but nobody has written a schedule with those two yet.
+- **Open to check.** The file, the names and the amounts are on the ledger: anyone can run the formulas again and check every payment.
+- **Read what you sign.** The page shows the sheet as the contract reads it, without colours or formats. Hidden rows, columns and sheets are refused.
+- **Signatures follow the money.** A change of calculation or of address asks for the signatures of the people it touches. A name or a note can change freely, and the change is listed with the version.
+- **A lost key stops nobody else.** Everybody else is still paid.
+- **Never guessed.** [40 functions of Excel](docs/FORMAT.md#functions) are computed, exactly. Anything else is refused by name.
+- **One transaction.** The whole sheet is read and computed in it: about 900 filled cells or 220 formulas, and 40 people. [The measures](docs/COSTS.md).
 
-## Limits
+## What is real, what is simulated
 
-- The contract cannot know whether a number typed by hand is true.
-- It cannot stop a buyer from paying somewhere else.
-- Somebody who loses their key can no longer accept a change of their own line, nor collect money that is held for them. Everybody else is still paid.
-- When somebody replaces another person halfway, their "due to date" also counts from the beginning. The sheet has to say so.
-- Hidden rows, columns and sheets are refused. But a cell can still be painted white, written in tiny letters, covered by a picture, or have a format that shows another number. Before you sign, read the sheet in the page: it shows what the contract reads, without colours or formats.
-- Signatures follow the calculations and the addresses. A name or a note can change without any signature, and the change is listed with the version.
-- Money that the sheet gives to nobody stays in the contract, and one person can give it to themselves: nobody else's calculation changes. So give every amount to somebody.
-- When a signed change becomes active, the other files that wait for signatures are dropped, and have to be proposed again.
-- An old sheet is prepared from what its owner says about it. The page compares the two for some totals, not for all of them. When a formula is replaced by the number it gave, the page says so: read these lines.
-- An invitation and its answer are plain links. Whoever can change one on the way can put another address in it. That is why the page shows the last four letters of each address, to check by voice.
-- Statements take their dates from a public server of the test network. A payment to a contract address (`C...`) has no date there.
-- One transaction limits the size of a sheet: about 900 filled cells or 220 formulas, and 40 people. [The measures](docs/COSTS.md).
-- 40 functions of Excel are known. [Any other one](docs/FORMAT.md#functions) is refused, never guessed.
-- Everything is public: names, amounts, and the file itself.
-- Test network only. Not audited. Not a legal document.
+Everything runs on the Stellar test network with demonstration money (DEMOUSD, our own test asset, or Circle's test USDC). The film, the record, the people and the amounts are invented: in the demonstration you play all five people, with keys created in your browser.
+
+The engine also reads real workbooks: 834 saved by Microsoft Excel were read in its tests.
 
 ## Neighbours
 

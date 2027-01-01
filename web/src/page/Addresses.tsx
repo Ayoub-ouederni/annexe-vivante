@@ -113,7 +113,7 @@ export function Addresses({ world, old, file, draft, change, onWallet, onBack, o
           </p>
         )}
         {isOnlyHere && missing.length > 0 && (
-          <p class="hint">This page runs on your computer, so these links only open here for now.</p>
+          <p class="hint">Host this page online to open these links on any phone.</p>
         )}
         <div class="actions">
           <button class="main" disabled={missing.length > 0} onClick={() => finish(false)}>

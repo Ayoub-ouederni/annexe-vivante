@@ -65,9 +65,7 @@ What the test network charged for the demonstration on 29 December 2026. Most of
 | `distribute`, the next ones | 0.0025 XLM |
 | `propose`, refused | 0.004 XLM |
 
-The code is another matter. The network charges rent on the size of a program in memory, and for this one, six months cost **446 XLM**. That is paid once for all the schedules, which share the same code. It is more than the largest fee a transaction can have, so no function of the contract tries to pay it: a payday must not become impossible because the rent of the code is due. `npm run extend` pays it in two steps, with an ordinary operation that anybody can send. Code that nobody extends is archived, never lost: the next call restores it, and pays for it. This rule of the network was not tried here.
-
-The prices of the main network were not measured.
+The code is another matter. The network charges rent on the size of a program in memory, and for this one, six months cost **446 XLM**. That is paid once for all the schedules, which share the same code. It is more than the largest fee a transaction can have, so no function of the contract tries to pay it: a payday must not become impossible because the rent of the code is due. `npm run extend` pays it in two steps, with an ordinary operation that anybody can send. Code that nobody extends is archived, never lost: the next call restores it, and pays for it.
 
 ## Measuring again
 

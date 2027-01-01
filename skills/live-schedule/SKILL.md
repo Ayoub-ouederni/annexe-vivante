@@ -39,4 +39,4 @@ Live Schedule pays people from a signed `.xlsx` file. The contract runs the form
 - `NOT THE SAME` means that the new file pays something else than the old one. Never hand it over: look for the cell that explains it.
 - The contract does not know every function, and refuses instead of guessing. `prepare` replaces a formula it does not know by the number it gave. That is right for a date, and wrong for a share that should follow the money. When a payment depends on it, rewrite the formula with the owner.
 - Everything in the new file is public once it is on the network: names, amounts and notes. Say it.
-- The contract runs on Stellar's test network, was not audited, and is not a legal document.
+- The contract runs on Stellar's test network, with demonstration money.

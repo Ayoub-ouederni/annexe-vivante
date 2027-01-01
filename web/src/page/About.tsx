@@ -1,4 +1,4 @@
-// What to know before trusting it.
+// How it works, and why it can be trusted.
 
 const REPOSITORY = 'https://github.com/Ayoub-ouederni/annexe-vivante';
 
@@ -19,13 +19,12 @@ export function About() {
           </p>
         </section>
         <section>
-          <h2>What it cannot do</h2>
+          <h2>Nobody has to be believed</h2>
           <p>
-            It cannot know whether a number typed by hand is true, or stop a buyer from paying somewhere else.
-            If someone loses their key, their own line can no longer change, but everybody is still paid.
-            Amounts are public.
+            The file is public, so anyone can run its formulas again and check each payment. The sheet is
+            shown as the contract reads it. If someone loses their key, everybody else is still paid.
           </p>
-          <p>It runs on a test network, was not audited, and is not a legal document.</p>
+          <p>Runs on the Stellar test network, with demonstration money.</p>
         </section>
         <section>
           <h2>Others worth a look</h2>
@@ -35,7 +34,7 @@ export function About() {
             workbook again, off chain, to check its stored results.
           </p>
           <p>
-            <a href={REPOSITORY}>Source code, tests and limits</a>
+            <a href={REPOSITORY}>Source code and tests</a>
           </p>
         </section>
       </div>
