@@ -1,5 +1,7 @@
 # Live Schedule
 
+**[Try it online](https://ayoub-ouederni.github.io/annexe-vivante/)** · **[Watch the demo video](https://ayoub-ouederni.github.io/annexe-vivante/demo.mp4)**
+
 *Annexe vivante, for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)*
 
 **The Excel file everyone signed is the contract that pays them.**
