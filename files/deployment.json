@@ -1,0 +1,55 @@
+{
+  "createdAt": "2026-12-29T18:01:02.981Z",
+  "codeHash": "4b1455ec971c68972aeb9672992a8b9eeeea5df68e0064980c96bf4e2b90015f",
+  "token": {
+    "code": "DEMOUSD",
+    "issuer": "GAJMBVQ35SUI4S6BBCYYW3ACAYIU2LX2XANV2S6M6XSJJKQXVIL6BYKJ",
+    "address": "CDFDOADAKDUSCWZOUVKJ5THRYJC3GIAYE54VCPARN7HUOFGDGB26CJQQ"
+  },
+  "faucet": "CDFUD3NBCOLJR5ONO2DVRZXCVLQPEDDITL2MWHOOOMMNJ5QE2QUPFJKW",
+  "example": {
+    "address": "CA23R6KWJF3NFLF6JTOTXRUVYOGNE3DEEDGUSJWY2ABYBIXHFFISIWOP",
+    "transactions": [
+      {
+        "what": "Test accounts created",
+        "hash": "9747531c21ef6a76defded4cf1183db69003ac6bcbc19226590af2a405a0e8f2"
+      },
+      {
+        "what": "Contract created",
+        "hash": "f64617ca9cfb29708425222cf1dcbe114146d0bd9eacbdfd6bf535a8fa897373"
+      },
+      {
+        "what": "First version proposed",
+        "hash": "e69dc1b3d8448cd5e4806a750cffd7a322361314a02fcb322712c0361a755278"
+      },
+      {
+        "what": "First version signed by the four others",
+        "hash": "e52c2d9351ccfa9d841dff503cf408763aa5e27e329ab75e776f68334a1d38ff"
+      },
+      {
+        "what": "18,400 DEMOUSD arrive",
+        "hash": "813c350ffbc5ffa47b0af63815de0b6a41f1d4b55570debd12245b9f18f4b918"
+      },
+      {
+        "what": "18,400 DEMOUSD shared",
+        "hash": "4f6b7dc547a6096b70e945ddb7003970850839c3321c9e88286b553f59162d21"
+      },
+      {
+        "what": "10,000 DEMOUSD arrive",
+        "hash": "1ec6b272089e83c191bce2d23155695cdf8c5b6e80db0c00a48e687dd62cdf5f"
+      },
+      {
+        "what": "10,000 DEMOUSD shared",
+        "hash": "e7d957e92a1b5166b8132c5b0e64a75fbf100ee1c655196e7cf601e63f709b48"
+      },
+      {
+        "what": "A forged result, refused",
+        "hash": "0300e56577dedffd8e7f9bf52c0591510352b48addac4c7ddb4043edba8efb3f"
+      },
+      {
+        "what": "A higher share for the producer, not signed",
+        "hash": "1eec011ee12f48f93ca05d4be30f14b69399f543ad61de7b9522c7b75e5b46a1"
+      }
+    ]
+  }
+}
