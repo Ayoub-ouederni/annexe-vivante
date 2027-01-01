@@ -116,16 +116,9 @@ The test network is erased from time to time. `npm run deploy` puts everything b
 
 ## What is real, what is simulated
 
-Everything runs on the Stellar test network with demonstration money (DEMOUSD, our own test asset, or Circle's test USDC). The film, the record, the people and the amounts are invented: in the demonstration you play all five people, with keys created in your browser.
+Everything runs on the Stellar test network with demonstration money (DEMOUSD, our own test asset, or Circle's test USDC). In the demonstration, a film with five people, you play each of them, with keys created in your browser.
 
 The engine also reads real workbooks: 834 saved by Microsoft Excel were read in its tests.
-
-## Neighbours
-
-- [Cellar](https://github.com/ChrisTu117/cellar) computes the formulas of a shared sheet on Gno.land and pays from it. The sheet lives on the chain, where this project starts from the Excel file itself.
-- [Cellproof](https://github.com/PhiBao/cellproof) computes an Excel workbook again and compares it with the stored results, as we do. It runs off chain and does not pay.
-- [split-contracts](https://github.com/Stellar-split/split-contracts) shares money on Stellar with priorities. Its rules are in the code.
-- [Starksheet](https://braavos.app/starksheet-web3-spreadsheet-starknet-insights) and [dSheets](https://ethereum.org/apps/fileverse-dsheets/) are spreadsheets that talk to a chain. [FilmChain](https://filmchain.co/faq/) collects and shares the income of films as a company.
 
 ## The code
 
